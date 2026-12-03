@@ -823,7 +823,7 @@ class NavigationTest {
             CompositionLocalProvider(LocalReview provides model) {
                 ReviewTheme(false) {
                     pager = androidx.compose.foundation.pager.rememberPagerState { images.size }
-                    GalleryThumbnails(images, pager, Modifier.fillMaxWidth(), {}, {})
+                    GalleryThumbnails(images, pager, androidx.compose.foundation.lazy.rememberLazyListState(), Modifier.fillMaxWidth())
                 }
             }
         }

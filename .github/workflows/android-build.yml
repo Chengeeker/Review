@@ -1,0 +1,46 @@
+name: Build Android ARM64
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - name: Build, lint, and test the gallery
+        run: bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GallerySettlementTest'
+      - name: Verify and stage the ARM64 APK
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          metadata="$("$tools/aapt" dump badging "$apk")"
+          grep -Fq "package: name='com.review' " <<< "$metadata"
+          grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$metadata"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          cp "$apk" Review-arm64-unsigned.apk
+          sha256sum Review-arm64-unsigned.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Review-arm64-unsigned
+          path: |
+            Review-arm64-unsigned.apk
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
