@@ -17,8 +17,8 @@ android {
         applicationId = "com.review"
         minSdk = 26
         targetSdk = 36
-        versionCode = 295
-        versionName = "3.18.15"
+        versionCode = 296
+        versionName = "3.18.16"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -102,3 +102,4 @@ val verifyComposeAlignment by tasks.registering {
     }
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyComposeAlignment) }
+

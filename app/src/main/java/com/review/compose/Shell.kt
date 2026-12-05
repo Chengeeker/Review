@@ -126,6 +126,8 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                 PageStack(model.routeStack.toList()) { route ->
                     val kind = route.name.substringBefore(':')
                     val root = kind == "root"
+                    val feedReading = root && model.tab == 0
+                    val bars = rememberReadingBars(route.key, feedReading && !groupsOpen || kind in setOf("detail", "article"))
                     val hasTabsBelow = kind in setOf("favorites", "relations", "topic") || route.name == "notificationsList:mentions"
                     val ownsTopBar = kind in setOf("account", "webLogin", "draft", "edit", "groups", "search", "searchResults",
                         "trends", "topics", "video", "browser", "profileSearch", "topicSearch")
@@ -140,7 +142,11 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     openGallery = GalleryRequest(media, index, sources)
                 }) {
                 Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
-                    if (!root || model.tab == 0) Box(Modifier.frostedBackdrop(MaterialTheme.colorScheme.background, showBorder = !hasTabsBelow)) {
+                    if (!root || model.tab == 0) {
+                    val color = MaterialTheme.colorScheme.background
+                    val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: androidx.compose.ui.geometry.Offset.Zero },
+                        color, model.bool("liquidGlass"), model.bool("translucentNavigationGlass"))
+                    Box(Modifier.readingSlide(bars, top = true).then(glass ?: Modifier.frostedBackdrop(color, showBorder = !hasTabsBelow))) {
                     if (root) {
                         if (model.tab == 0) FeedTopBar({ groupsOpen = false; scope.launch { drawer.open() } }, groupsOpen, { groupsOpen = !groupsOpen; if (model.groups.isEmpty()) model.loadGroups() })
                     } else if (!ownsTopBar) TopAppBar(title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else if (route.name.startsWith("topic:")) route.topic?.optString("title")?.ifBlank { route.topic?.optString("nick").orEmpty() }.orEmpty().ifBlank { "超话" } else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = if (route.name.startsWith("topic:")) 17.sp else 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
@@ -171,6 +177,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                         } },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
                     }
+                    }
                 }) { padding ->
                     Box(Modifier.fillMaxSize()) {
                         val pagePadding = PaddingValues(
@@ -178,7 +185,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                             bottom = if (root || kind == "video") 0.dp else padding.calculateBottomPadding(),
                         )
                         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.recordBackdrop(backdrop) else Modifier)
-                            .padding(pagePadding).consumeWindowInsets(pagePadding)) {
+                            .padding(pagePadding).consumeWindowInsets(pagePadding).readingScroll(bars)) {
                             CompositionLocalProvider(LocalContentTop provides when {
                                 root -> TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
                                 behindShellBar -> padding.calculateTopPadding()
@@ -229,7 +236,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                             }
                             }
                         }
-                        if (route.name == "root") Box(Modifier.align(Alignment.BottomCenter)) { ReviewBottomBar(model) }
+                        if (route.name == "root") Box(Modifier.align(Alignment.BottomCenter).readingSlide(bars, top = false)) { ReviewBottomBar(model) }
                         if (route.name == "root" && groupsOpen) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).reviewClickable { groupsOpen = false })
                         AnimatedVisibility(route.name == "root" && groupsOpen, Modifier.padding(top = padding.calculateTopPadding()), enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) { GroupDropdown { groupsOpen = false } }
                     }
@@ -339,3 +346,4 @@ private fun RootPages(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
         } }
     }
 }
+
