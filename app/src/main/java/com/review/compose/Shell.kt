@@ -127,7 +127,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     val kind = route.name.substringBefore(':')
                     val root = kind == "root"
                     val feedReading = root && model.tab == 0
-                    val bars = rememberReadingBars(route.key, feedReading && !groupsOpen || kind in setOf("detail", "article"))
+                    val bars = rememberReadingBars(route.key, model.bool("feedImmersion", false) && (feedReading && !groupsOpen || kind in setOf("detail", "article")))
                     val hasTabsBelow = kind in setOf("favorites", "relations", "topic") || route.name == "notificationsList:mentions"
                     val ownsTopBar = kind in setOf("account", "webLogin", "draft", "edit", "groups", "search", "searchResults",
                         "trends", "topics", "video", "browser", "profileSearch", "topicSearch")

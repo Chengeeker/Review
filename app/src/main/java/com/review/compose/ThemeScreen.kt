@@ -85,6 +85,7 @@ fun ThemeScreen() {
         if (Build.VERSION.SDK_INT >= 34) SettingsSection("手势与动效") {
             ThemeToggle("可预测性返回", "应用内页面随系统返回手势预览上一页", Icons.Outlined.Swipe, model.bool("predictiveBack")) { model.setOption("predictiveBack", it) }
         }
+        SettingsSection("手势与动效") { ThemeToggle("时间线沉浸模式", "向下浏览时收起顶栏和底栏，反向滑动时恢复", Icons.Outlined.Swipe, model.bool("feedImmersion", false)) { model.setOption("feedImmersion", it) } }
         SettingsSection("触感与震动") { ThemeToggle("触感与震动反馈", "", Icons.Outlined.Vibration, model.bool("haptics", true)) { model.setOption("haptics", it) } }
     }
 }
