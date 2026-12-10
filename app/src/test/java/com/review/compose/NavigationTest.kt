@@ -1834,7 +1834,7 @@ class NavigationTest {
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("群二维码").assertIsDisplayed()
     }
-    @Test fun stickyTopicTabsAndTrendsKeepContinuousDarkSurfaces() {
+    @Test fun stickyAndFixedFiltersKeepContinuousDarkSurfaces() {
         ready()
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
         val topics = org.json.JSONArray()
@@ -1844,11 +1844,16 @@ class NavigationTest {
                 .put("user", org.json.JSONObject().put("id", "42").put("screen_name", "测试用户")))
             trends.put(org.json.JSONObject().put("word", "热搜测试正文 $index"))
         }
+        val cards = (0 until 20).joinToString("") { index -> """<div class="card-wrap" mid="${1000 + index}"></div>""" }
         val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val payload = when (request.url.encodedPath) {
                 "/ajax_proxy/chaohua/page" -> """{"ok":1,"statuses":$topics}"""
                 "/ajax/side/hotSearch" -> """{"ok":1,"data":{"realtime":$trends}}"""
+                "/ajax/statuses/search" -> """{"ok":1,"topicHeads":{"topic_ori":"吸顶搜索样本"}}"""
+                "/ajax/statuses/show" -> topics.getJSONObject(checkNotNull(request.url.queryParameter("id")).toInt() - 1000).toString()
+                "/weibo" -> cards
+                "/user" -> """<div id="pl_user_feedList"></div>"""
                 else -> """{"ok":1,"data":{}}"""
             }
             okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
@@ -1913,6 +1918,25 @@ class NavigationTest {
                 assertEquals(top, tabBounds("文娱").top, 2f)
                 checkEdges("文娱", background)
                 trendsList.performScrollToIndex(0)
+            }
+            compose.runOnIdle { model.back(); model.navigate("searchResults:吸顶") }
+            compose.waitUntil(15000) { compose.onNodeWithText("专题测试正文 0").isDisplayed() }
+            val searchList = compose.onNode(hasScrollToIndexAction())
+            checkModes { background ->
+                val before = tabBounds("综合").top
+                checkEdges("综合", background)
+                searchList.performScrollToIndex(1)
+                assertTrue(before - tabBounds("综合").top > 40 * density)
+                checkEdges("综合", background)
+                searchList.performScrollToIndex(0)
+                assertEquals(before, tabBounds("综合").top, 2f)
+            }
+            compose.runOnIdle { model.back() }
+            for ((route, label) in listOf("favorites" to "我的赞", "relations:42:false" to "关注",
+                "notificationsList:mentions" to "@我的微博", "groups" to "个人分组")) {
+                compose.runOnIdle { model.navigate(route) }
+                checkModes { background -> checkEdges(label, background) }
+                compose.runOnIdle { model.back() }
             }
         } finally { field.set(model.repository.api, previous) }
     }
