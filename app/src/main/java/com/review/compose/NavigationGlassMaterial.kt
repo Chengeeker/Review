@@ -38,6 +38,7 @@ internal fun NavigationGlassMaterial(
             position, pressed, dark, sceneColor, modifier, count)
         return
     }
+    val tint = navigationGlassTint(sceneColor, dark, translucent).toArgb()
     val view = remember(context) { QweaNavigationView(context) }
     val crop = rememberGraphicsLayer()
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -103,7 +104,7 @@ internal fun NavigationGlassMaterial(
                 val done = CompletableDeferred<Boolean>()
                 view.render(background, normal, motion.first, motion.second, dark, density.density,
                     lensVelocity = velocity, selectedLabels = selected, generation = currentGeneration,
-                    translucent = translucent, count = count) { done.complete(it) }
+                    translucent = translucent, count = count, glassTint = tint) { done.complete(it) }
                 background = null; normal = null; selected = null
                 if (done.await()) {
                     visible = true

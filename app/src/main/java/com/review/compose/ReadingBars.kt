@@ -85,7 +85,7 @@ internal fun readingHeaderGlass(
 ): Modifier? {
     if (!enabled || layer == null || Build.VERSION.SDK_INT < 33) return null
     val source = remember(layer, color) { NavigationBackdrop(layer, origin, color) }
-    val tint = (if (color.red + color.green + color.blue < 1.5f) Color.Black else Color.White)
+    val tint = (if (color.red + color.green + color.blue < 1.5f) color else Color.White)
         .copy(alpha = if (translucent) .70f else .92f)
     return Modifier.drawBackdrop(
         backdrop = source,

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.*
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.ui.graphics.toArgb
 import com.example.liquidglass.GlassMaterial
 import com.example.liquidglass.EdgeHighlightEffect
 import com.example.liquidglass.LiquidGlassView
@@ -112,6 +113,7 @@ internal class QweaNavigationView(context: Context) : FrameLayout(context) {
         selectedLabels: Bitmap? = null, generation: Int = surfaceGeneration,
         translucent: Boolean = false,
         count: Int = 3,
+        glassTint: Int = navigationGlassTint(androidx.compose.ui.graphics.Color.Black, dark, translucent).toArgb(),
         complete: (Boolean) -> Unit,
     ) {
         if (!ready || generation != surfaceGeneration) {
@@ -145,12 +147,7 @@ internal class QweaNavigationView(context: Context) : FrameLayout(context) {
             navigationRim.shader = android.graphics.LinearGradient(0f, rimTop.toFloat(), 0f, rimBottom.toFloat(),
                 Color.argb(115, 255, 255, 255), Color.argb(31, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
         }
-        body.glassTint = Color.argb(
-            if (!translucent) 191 else if (dark) 102 else 107,
-            if (dark) 0 else if (translucent) 245 else 255,
-            if (dark) 0 else if (translucent) 245 else 255,
-            if (dark) 0 else if (translucent) 245 else 255,
-        )
+        body.glassTint = glassTint
         body.blurAmount = if (translucent && !dark) .125f else 0f
         water.aberrationIntensity = 2f * pressed
         water.displacementScale = 30f * density * pressed

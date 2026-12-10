@@ -48,6 +48,10 @@ internal class NavigationBackdrop(
     }
 }
 
+internal fun navigationGlassTint(sceneColor: Color, dark: Boolean, translucent: Boolean): Color =
+    (if (dark) sceneColor else if (translucent) Color(0xFFF5F5F5) else Color.White)
+        .copy(alpha = if (!translucent) .75f else if (dark) .4f else .42f)
+
 @RequiresApi(33)
 @Composable
 internal fun BackdropNavigation(
@@ -87,8 +91,7 @@ internal fun BackdropNavigation(
         }
     }
     val navigationRim = remember { Brush.verticalGradient(listOf(Color.White.copy(alpha = .45f), Color.White.copy(alpha = .12f))) }
-    val tint = (if (dark) Color.Black else if (translucent) Color(0xFFF5F5F5) else Color.White)
-        .copy(alpha = if (!translucent) .75f else if (dark) .4f else .42f)
+    val tint = navigationGlassTint(sceneColor, dark, translucent)
     BoxWithConstraints(modifier) {
         val barWidth = maxWidth - 40.dp
         val barHeight = maxHeight - 30.dp

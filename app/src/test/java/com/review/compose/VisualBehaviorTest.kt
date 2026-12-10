@@ -90,9 +90,15 @@ class VisualBehaviorTest {
                 }
                 assertTrue(contrast(c.onPrimaryContainer, c.primaryContainer) >= 4.5f)
                 assertTrue(contrast(c.onPrimary, c.primary) >= 4.5f)
-                if (night && pureBlack) {
-                    assertEquals(Color.Black, c.surface)
-                    assertEquals(Color(0xFF222222), c.surfaceContainerHighest)
+                if (night) {
+                    val page = if (pureBlack) Color.Black else Color(0xFF1B1C20)
+                    assertEquals(page, c.background)
+                    assertEquals(page, c.surface)
+                    for (translucent in listOf(false, true)) {
+                        val tint = navigationGlassTint(c.background, dark = true, translucent = translucent)
+                        assertEquals(page, tint.copy(alpha = 1f))
+                    }
+                    if (pureBlack) assertEquals(Color(0xFF222222), c.surfaceContainerHighest)
                 }
             }
         }

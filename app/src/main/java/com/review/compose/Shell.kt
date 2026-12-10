@@ -141,7 +141,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                 CompositionLocalProvider(LocalBackdrop provides backdrop, LocalGalleryOpenFrom provides { media, index, sources ->
                     openGallery = GalleryRequest(media, index, sources)
                 }) {
-                Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+                Scaffold(containerColor = windowColor, topBar = {
                     if (!root || model.tab == 0) {
                     val color = MaterialTheme.colorScheme.background
                     val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: androidx.compose.ui.geometry.Offset.Zero },
@@ -184,7 +184,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                             top = if (root || ownsTopBar || behindShellBar) 0.dp else padding.calculateTopPadding(),
                             bottom = if (root || kind == "video") 0.dp else padding.calculateBottomPadding(),
                         )
-                        Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.recordBackdrop(backdrop) else Modifier)
+                        Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.recordBackdrop(backdrop).background(windowColor) else Modifier)
                             .padding(pagePadding).consumeWindowInsets(pagePadding).readingScroll(bars)) {
                             CompositionLocalProvider(LocalContentTop provides when {
                                 root -> TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp

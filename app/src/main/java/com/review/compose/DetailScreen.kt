@@ -222,8 +222,7 @@ private fun DetailCapsule(modifier: Modifier, content: @Composable () -> Unit) {
         shadowElevation = if (glass) 0.dp else 2.dp) {
         Box {
             if (glass) Box(Modifier.matchParentSize().liquidBackdrop(
-                (if (dark) Color.Black else if (translucent) Color(0xFFF5F5F5) else Color.White)
-                    .copy(alpha = if (!translucent) .75f else if (dark) .4f else .42f),
+                navigationGlassTint(colors.background, dark, translucent),
                 blur = if (translucent && !dark) 6.dp else 2.dp))
             content()
         }

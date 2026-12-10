@@ -25,7 +25,7 @@ jobs:
         with:
           packages: 'platforms;android-37.2 build-tools;37.0.0'
       - name: Build, lint, and run focused UI tests
-        run: bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GallerySettlementTest' --tests '*NavigationTest.trends*'
+        run: bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GallerySettlementTest' --tests '*NavigationTest.trends*' --tests '*VisualBehaviorTest.allPalettesKeepReadableTextOnDarkAndPureBlackSurfaces'
       - name: Verify and stage the ARM64 APK
         run: |
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
