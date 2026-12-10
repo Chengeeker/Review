@@ -25,6 +25,8 @@ jobs:
         with:
           packages: 'platforms;android-37.2 build-tools;37.0.0'
       - name: Build, lint, and run focused UI tests
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GallerySettlementTest' --tests '*GalleryOriginalRegionTest' --tests '*ContentTest.galleryOriginal*' --tests '*ContentTest.commentPhotoPagesAndMediaUseTrustedHighResolutionSources' --tests '*NavigationTest.trends*' --tests '*NavigationTest.ownToolbarsReserveTheStatusInsetOnce' --tests '*NavigationTest.searchInputResultsAndHistoryRemainSeparatePages' --tests '*NavigationTest.searchResultsShowCardsAboveTabsWhenFirstPageArrives' --tests '*NavigationTest.profileSearchKeepsOriginalInitialEmptyCountAndClearStates' --tests '*NavigationTest.topicHeaderAndScopedSearchKeepTheOriginalNavigation' --tests '*VisualBehaviorTest.allPalettesKeepReadableTextOnDarkAndPureBlackSurfaces'
       - name: Verify and stage the ARM64 APK
         run: |
