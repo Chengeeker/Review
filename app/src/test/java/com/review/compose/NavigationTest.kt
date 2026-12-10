@@ -1182,7 +1182,7 @@ class NavigationTest {
         val inset = injectStatusBarInset()
         val density = compose.activity.resources.displayMetrics.density
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
-        for (route in listOf("draft", "edit:999", "groups", "browser:", "profileSearch:123",
+        for (route in listOf("account", "draft", "edit:999", "groups", "browser:", "profileSearch:123",
             "topicSearch:100808aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:摄影", "topics", "search", "searchResults:山野", "trends")) {
             compose.runOnIdle { model.navigate(route) }
             val y = compose.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot.center.y
@@ -1619,6 +1619,9 @@ class NavigationTest {
 
     @Test fun searchInputResultsAndHistoryRemainSeparatePages() {
         ready()
+        compose.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java].setOption("liquidGlass", true)
+        }
         compose.onNodeWithText("热搜").performClick()
         compose.onNodeWithContentDescription("搜索").performClick()
         compose.onNodeWithText("搜索历史").assertIsDisplayed()

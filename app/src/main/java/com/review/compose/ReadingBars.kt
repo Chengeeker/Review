@@ -1,6 +1,22 @@
 package com.review.compose
 
 import android.os.Build
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +96,49 @@ internal fun Modifier.readingSlide(bars: ReadingBars?, top: Boolean): Modifier =
     if (bars == null) this else then(bars.slide(top))
 
 @Composable
-internal fun readingHeaderGlass(
+internal fun Modifier.reviewPageHeader(showBorder: Boolean = true): Modifier {
+    val model = LocalReview.current
+    val color = MaterialTheme.colorScheme.background
+    val backdrop = LocalBackdrop.current
+    val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: Offset.Zero }, color,
+        model.bool("liquidGlass"), model.bool("translucentNavigationGlass"))
+    return then(glass ?: Modifier.frostedBackdrop(color, showBorder = showBorder))
+}
+
+private const val StickyTabsKey = "review-sticky-tabs"
+internal val PageTabsHeight = 48.dp
+
+@OptIn(ExperimentalFoundationApi::class)
+internal fun LazyListScope.pageTabsPlaceholder() {
+    stickyHeader(StickyTabsKey) { Spacer(Modifier.height(PageTabsHeight)) }
+}
+
+@Composable
+internal fun StickyPageTabs(
+    state: LazyListState,
+    top: Dp,
+    tabs: @Composable () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val color = MaterialTheme.colorScheme.background
+    val layer = rememberGraphicsLayer()
+    val backdrop = remember(layer) { ReviewBackdrop(layer) }
+    val visible by remember(state) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.key == StickyTabsKey } }
+    }
+    Box(Modifier.fillMaxSize()) {
+        content(Modifier.fillMaxSize().recordBackdrop(backdrop).background(color))
+        if (visible) CompositionLocalProvider(LocalBackdrop provides backdrop) {
+            Box(Modifier.offset {
+                val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == StickyTabsKey }
+                IntOffset(0, top.roundToPx() + (item?.offset ?: 0).coerceAtLeast(0))
+            }.reviewPageHeader()) { tabs() }
+        }
+    }
+}
+
+@Composable
+private fun readingHeaderGlass(
     layer: GraphicsLayer?, origin: () -> Offset, color: Color, enabled: Boolean, translucent: Boolean,
 ): Modifier? {
     if (!enabled || layer == null || Build.VERSION.SDK_INT < 33) return null

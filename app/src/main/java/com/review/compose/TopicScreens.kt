@@ -96,8 +96,8 @@ fun TopicsScreen() {
     val layer = rememberGraphicsLayer(); val backdrop = remember(layer) { ReviewBackdrop(layer) }
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().recordBackdrop(backdrop)) { CompositionLocalProvider(LocalContentTop provides top + 112.dp) { TopicResults(submitted) } }
-        Column(Modifier.fillMaxWidth().frostedBackdrop(colors.background, showBorder = false)) {
+        Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background)) { CompositionLocalProvider(LocalContentTop provides top + 112.dp) { TopicResults(submitted) } }
+        Column(Modifier.fillMaxWidth().reviewPageHeader(showBorder = false)) {
             TopAppBar(title = { Text("超话中心", Modifier.padding(start = 16.dp), fontSize = 18.sp, fontWeight = reviewWeight(FontWeight.Bold)) }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
             Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp).fillMaxWidth().height(48.dp).background(colors.surfaceContainerHighest.copy(alpha = .45f), RoundedCornerShape(24.dp))) {
                 BasicTextField(query, { query = it }, Modifier.fillMaxSize(), singleLine = true,
@@ -230,17 +230,17 @@ fun TopicScreen(requestedId: String, gallery: (List<Media>, Int) -> Unit, route:
             }
             }
         }
-        stickyHeader {
-            Column(Modifier.fillMaxWidth().background(colors.background)) {
-                PrimaryScrollableTabRow(channels.indexOfFirst { it.second == channel }.coerceAtLeast(0), minTabWidth = 0.dp, edgePadding = 0.dp, containerColor = colors.background) {
-                    channels.forEach { (label, flow) -> Tab(channel == flow, hapticClick { channel = flow }, Modifier.height(48.dp), selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant,
-                        text = { Text(label, fontSize = 14.5.sp, fontWeight = reviewWeight(if (channel == flow) FontWeight.Bold else FontWeight.Normal)) }) }
-                }
-                ReviewDivider(thickness = .5.dp)
+    }, retained = feeds.getOrPut(channel) { PagedContentState() }, stickyTabs = {
+        PrimaryScrollableTabRow(channels.indexOfFirst { it.second == channel }.coerceAtLeast(0), minTabWidth = 0.dp,
+            edgePadding = 0.dp, containerColor = Color.Transparent, divider = {}) {
+            channels.forEach { (label, flow) ->
+                Tab(channel == flow, hapticClick { channel = flow }, Modifier.height(PageTabsHeight),
+                    selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant,
+                    text = { Text(label, fontSize = 14.5.sp, fontWeight = reviewWeight(if (channel == flow) FontWeight.Bold else FontWeight.Normal)) })
             }
         }
-    }, retained = feeds.getOrPut(channel) { PagedContentState() }, empty = {
-        Column(Modifier.fillMaxWidth().height((available - headerHeight - 49.dp).coerceAtLeast(160.dp)), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    }, empty = {
+        Column(Modifier.fillMaxWidth().height((available - headerHeight - PageTabsHeight).coerceAtLeast(160.dp)), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.Feed, null, Modifier.size(48.dp), tint = colors.onSurfaceVariant.copy(alpha = .5f))
             Spacer(Modifier.height(12.dp)); Text("暂无【${channels.firstOrNull { it.second == channel }?.first.orEmpty()}】相关动态", color = colors.onSurfaceVariant)
         }

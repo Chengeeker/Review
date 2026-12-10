@@ -71,7 +71,7 @@ fun SearchPage(query: TextFieldValue, edit: (TextFieldValue) -> Unit, search: ()
     val top = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().recordBackdrop(backdrop)) { content(top) }
+            Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background)) { content(top) }
             TopAppBar(title = {
                 BasicTextField(query, edit, Modifier.fillMaxWidth().height(40.dp).background(colors.surfaceContainerHighest.copy(alpha = .5f), RoundedCornerShape(20.dp)), singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 18.125.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
@@ -84,7 +84,7 @@ fun SearchPage(query: TextFieldValue, edit: (TextFieldValue) -> Unit, search: ()
                     })
             }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
                 actions = { Text("搜索", Modifier.padding(start = 4.dp, end = 12.dp).reviewClickable(onClick = submit).padding(horizontal = 10.dp, vertical = 8.dp), color = colors.primary, fontSize = 15.sp, fontWeight = reviewWeight(FontWeight.Bold)) },
-                expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), modifier = Modifier.frostedBackdrop(colors.background, showBorder = showBorder))
+                expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), modifier = Modifier.reviewPageHeader(showBorder = showBorder))
         }
     }
 }

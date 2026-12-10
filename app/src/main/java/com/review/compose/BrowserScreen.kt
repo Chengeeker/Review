@@ -186,7 +186,7 @@ fun BrowserScreen(url: String) {
                 Text(title, fontSize = 16.sp, fontWeight = reviewWeight(FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (current.isNotBlank()) Text(current, fontSize = 11.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }, modifier = Modifier.frostedBackdrop(colors.background), expandedHeight = 56.dp,
+        }, modifier = Modifier.reviewPageHeader(), expandedHeight = 56.dp,
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = {
                 IconButton(onClick = hapticClick { retry() }) { Icon(Icons.Rounded.Refresh, "刷新") }

@@ -142,14 +142,11 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     openGallery = GalleryRequest(media, index, sources)
                 }) {
                 Scaffold(containerColor = windowColor, topBar = {
-                    if (!root || model.tab == 0) {
-                    val color = MaterialTheme.colorScheme.background
-                    val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: androidx.compose.ui.geometry.Offset.Zero },
-                        color, model.bool("liquidGlass"), model.bool("translucentNavigationGlass"))
-                    Box(Modifier.readingSlide(bars, top = true).then(glass ?: Modifier.frostedBackdrop(color, showBorder = !hasTabsBelow))) {
+                    if ((root && model.tab == 0) || (!root && !ownsTopBar)) {
+                    Box(Modifier.readingSlide(bars, top = true).reviewPageHeader(showBorder = !hasTabsBelow)) {
                     if (root) {
                         if (model.tab == 0) FeedTopBar({ groupsOpen = false; scope.launch { drawer.open() } }, groupsOpen, { groupsOpen = !groupsOpen; if (model.groups.isEmpty()) model.loadGroups() })
-                    } else if (!ownsTopBar) TopAppBar(title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else if (route.name.startsWith("topic:")) route.topic?.optString("title")?.ifBlank { route.topic?.optString("nick").orEmpty() }.orEmpty().ifBlank { "超话" } else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = if (route.name.startsWith("topic:")) 17.sp else 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
+                    } else TopAppBar(title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else if (route.name.startsWith("topic:")) route.topic?.optString("title")?.ifBlank { route.topic?.optString("nick").orEmpty() }.orEmpty().ifBlank { "超话" } else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = if (route.name.startsWith("topic:")) 17.sp else 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
                         navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, expandedHeight = 56.dp,
                         actions = { if (route.name == "style") TextButton(onClick = hapticClick(model::back)) { Text("确定") }
                             if (route.name == "detail") { IconButton(onClick = hapticClick { model.actionPost = route.post }) { Icon(Icons.Rounded.MoreHoriz, "更多操作") }; Spacer(Modifier.width(4.dp)) }

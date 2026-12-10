@@ -2,6 +2,7 @@
 package com.review.compose
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +55,7 @@ fun AccountScreen(model: ReviewModel) {
     fun login() { model.loginNative(account, password, phone, area, code, sms) }
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().recordBackdrop(backdrop).imePadding().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = top + 36.dp, bottom = 24.dp), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background).imePadding().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = top + 36.dp, bottom = 24.dp), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().testTag("login-form")) {
                 if (!sms) {
                     LoginInput(account, { account = it.take(128) }, "手机号、邮箱或微博账号", enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
@@ -83,7 +84,7 @@ fun AccountScreen(model: ReviewModel) {
                 model.accountError?.let { Text(it, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.error) }
             }
         }
-        TopAppBar(title = { Text("账号登录", Modifier.padding(start = 16.dp), fontSize = 18.sp, fontWeight = reviewWeight(FontWeight.Bold)) }, modifier = Modifier.frostedBackdrop(colors.background), navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = { TextButton(onClick = hapticClick { importing = true }, enabled = !busy) { Text("Cookie 导入") }; Spacer(Modifier.width(8.dp)) }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
+        TopAppBar(title = { Text("账号登录", Modifier.padding(start = 16.dp), fontSize = 18.sp, fontWeight = reviewWeight(FontWeight.Bold)) }, modifier = Modifier.reviewPageHeader(), navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = { TextButton(onClick = hapticClick { importing = true }, enabled = !busy) { Text("Cookie 导入") }; Spacer(Modifier.width(8.dp)) }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
     }
     }
     if (importing) ReviewAlertDialog(onDismissRequest = { importing = false; cookie = "" }, title = { Text("导入 Cookie") }, text = {

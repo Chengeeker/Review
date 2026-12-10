@@ -111,7 +111,7 @@ fun PublishScreen(editId: String? = null) {
     val toolbarTop = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
     Box(Modifier.fillMaxSize().imePadding()) {
-    Column(Modifier.fillMaxSize().recordBackdrop(backdrop)) {
+    Column(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background)) {
         Spacer(Modifier.height(toolbarTop))
         Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
             BasicTextField(editor, { if (!emoji || it.text != editor.text) updateEditor(it) }, Modifier.fillMaxWidth().weight(1f).focusRequester(focus).onFocusChanged { if (it.isFocused) emoji = false }, enabled = !model.actionBusy,
@@ -213,7 +213,7 @@ fun PublishScreen(editId: String? = null) {
                 PublishSettingChip(mapOf(0 to "公开", 10 to "粉丝", 6 to "好友", 1 to "私密", 5 to "群友")[visibility].orEmpty(), "可见范围", !model.actionBusy) { picker = "visibility" }
                 PublishSettingChip(if (statement == 0) "无声明" else declarationShortLabel(options.firstOrNull { it.first == statement }?.second.orEmpty()), "内容声明", !model.actionBusy) { if (options.isEmpty()) model.notice = "微博服务器暂未返回内容声明选项，请稍后重试" else picker = "declaration" }
                 Spacer(Modifier.width(4.dp))
-            }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), modifier = Modifier.frostedBackdrop(colors.background))
+            }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), modifier = Modifier.reviewPageHeader())
     }
     }
     if (picker in setOf("visibility", "declaration", "media")) ModalBottomSheet(onDismissRequest = { picker = "" }) {

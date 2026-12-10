@@ -106,7 +106,7 @@ fun GroupsScreen() {
     val colors = MaterialTheme.colorScheme
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
     Box(Modifier.fillMaxSize()) {
-        HorizontalPager(pager, Modifier.fillMaxSize().recordBackdrop(backdrop).testTag("groups-pager"), verticalAlignment = Alignment.Top) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background).testTag("groups-pager"), verticalAlignment = Alignment.Top) { page ->
             val mine = selected.filter { it.section == sections[page] }
             if (page == 0) {
                 if (mine.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -149,7 +149,7 @@ fun GroupsScreen() {
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().frostedBackdrop(colors.background)) {
+        Column(Modifier.fillMaxWidth().reviewPageHeader()) {
         TopAppBar(title = { Text("分组管理", Modifier.padding(start = 16.dp), fontSize = 18.sp) }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = {
             if (tab == 0) TextButton(onClick = hapticClick { create = true }) { Text("新建", fontWeight = reviewWeight(FontWeight.Bold)) }
             TextButton(onClick = hapticClick {
@@ -157,7 +157,7 @@ fun GroupsScreen() {
                 model.notice = "🎉 分组配置已保存并即时生效"; model.back()
             }) { Text("保存", fontWeight = reviewWeight(FontWeight.Bold)) }; Spacer(Modifier.width(8.dp))
         }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
-        PrimaryTabRow(tab, containerColor = Color.Transparent, contentColor = colors.onSurface) { listOf("个人分组", "默认分组", "热门分组").forEachIndexed { i, title -> Tab(tab == i, hapticClick { scope.launch { pager.animateScrollToPage(i) } }, Modifier.height(48.dp), unselectedContentColor = colors.onSurfaceVariant, text = { Text(title, fontSize = 15.sp, fontWeight = reviewWeight(if (tab == i) FontWeight.SemiBold else FontWeight.Normal)) }) } }
+        PrimaryTabRow(tab, containerColor = Color.Transparent, contentColor = colors.onSurface, divider = {}) { listOf("个人分组", "默认分组", "热门分组").forEachIndexed { i, title -> Tab(tab == i, hapticClick { scope.launch { pager.animateScrollToPage(i) } }, Modifier.height(48.dp), unselectedContentColor = colors.onSurfaceVariant, text = { Text(title, fontSize = 15.sp, fontWeight = reviewWeight(if (tab == i) FontWeight.SemiBold else FontWeight.Normal)) }) } }
         }
     }
     }

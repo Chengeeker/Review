@@ -49,10 +49,10 @@ fun ProfileSearchScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
         focusManager.clearFocus(); submitted = query.trim(); revision++
     }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    CompositionLocalProvider(LocalBackdrop provides backdrop) {
+    CompositionLocalProvider(LocalBackdrop provides backdrop, LocalContentTop provides top) {
         Box(Modifier.fillMaxSize().imePadding()) {
-            Box(Modifier.fillMaxSize().recordBackdrop(backdrop).padding(top = top)) {
-                if (submitted.isBlank()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background)) {
+                if (submitted.isBlank()) Box(Modifier.fillMaxSize().padding(top = top), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.ManageSearch, null, Modifier.size(64.dp), tint = colors.onSurfaceVariant.copy(alpha = .4f))
                         Spacer(Modifier.height(16.dp)); Text("输入关键词，检索 @$name 的微博", fontSize = 14.5.sp, color = colors.onSurfaceVariant)
@@ -61,7 +61,7 @@ fun ProfileSearchScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
                     val data = remember(identity) { PagedContentState<Post>() }
                     DisposableEffect(data) { onDispose { data.stopObservingPosts?.invoke() } }
                     PagedContent(identity, { model.repository.userPosts(model.sessionCookie, id, it.toInt().coerceAtLeast(1), submitted) }, Post::id,
-                        retained = data, contentPadding = PaddingValues(0.dp), showLoadMore = false, loadOnScrollOnly = true,
+                        retained = data, contentPadding = PaddingValues(top = top), showLoadMore = false, loadOnScrollOnly = true,
                         header = { if (data.rows.value.isNotEmpty() && !data.refreshing.value) item {
                             Text("包含 \"$submitted\" 的微博 (${data.rows.value.size}${if (data.more.value) "+" else ""})", Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 6.dp), fontSize = 13.sp, fontWeight = reviewWeight(FontWeight.Medium), color = colors.primary)
                         } },
@@ -88,7 +88,7 @@ fun ProfileSearchScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
                     })
             }, navigationIcon = { IconButton(hapticClick(model::back)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") } },
                 actions = { TextButton(hapticClick(::submit), modifier = Modifier.width(64.dp), enabled = query.isNotBlank()) { Text("搜索", fontWeight = reviewWeight(FontWeight.Bold), color = if (query.isNotBlank()) colors.primary else colors.onSurfaceVariant.copy(alpha = .4f)) } },
-                expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent), modifier = Modifier.frostedBackdrop(colors.background))
+                expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent), modifier = Modifier.reviewPageHeader())
         }
     }
 }

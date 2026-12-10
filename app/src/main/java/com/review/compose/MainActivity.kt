@@ -123,8 +123,9 @@ internal fun WebLoginScreen(model: ReviewModel) {
         webView.clearCache(true)
         webView.destroy()
     } }
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().reviewPageHeader().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+            verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回账号") }
             Text("网页登录", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = hapticClick {

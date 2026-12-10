@@ -60,7 +60,7 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     loading: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null, showLoadMore: Boolean = true, loadOnScrollOnly: Boolean = false,
     contentPadding: PaddingValues? = null, allowEmptyContinuation: Boolean = false,
     reloadKey: Any? = null, endOfList: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null,
-    row: @Composable (T) -> Unit) {
+    stickyTabs: (@Composable () -> Unit)? = null, row: @Composable (T) -> Unit) {
     val scope = rememberCoroutineScope()
     val data = retained ?: remember(identity) { PagedContentState<T>() }
     val model = LocalReview.current
@@ -126,15 +126,21 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
         }.filterNotNull().collect { loadNext() }
     }
     ReviewRefresh(data.refreshing.value && rows.isNotEmpty(), onRefresh = { scope.launch { fetch(true, fromPull = true) } }, failed = error != null) {
-        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = contentPadding ?: PaddingValues(top = LocalContentTop.current, bottom = 24.dp)) {
-            header()
-            if (body == null) items(rows, key = itemKey) { row(it) } else body(rows)
-            if (busy) item { if (loading != null) loading() else Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
-            error?.let { message -> item { ErrorNotice(message) { scope.launch { fetch(data.retryRefresh, fromPull = data.retryFromPull) } } } }
-            if (rows.isEmpty() && !busy && error == null) item { if (empty == null) EmptyNotice("暂无内容", "下拉刷新") else empty() }
-            if (showLoadMore && more && !busy && error == null) item { TextButton(onClick = hapticClick { scope.launch { fetch(false) } }, Modifier.fillMaxWidth()) { Text(if (rows.isEmpty()) "继续筛选" else "加载更多") } }
-            if (endOfList != null && !more && !busy && error == null && rows.isNotEmpty()) item(content = endOfList)
+        val padding = contentPadding ?: PaddingValues(top = LocalContentTop.current, bottom = 24.dp)
+        val list: @Composable (Modifier) -> Unit = { modifier ->
+            LazyColumn(modifier, state, contentPadding = padding) {
+                header()
+                if (stickyTabs != null) pageTabsPlaceholder()
+                if (body == null) items(rows, key = itemKey) { row(it) } else body(rows)
+                if (busy) item { if (loading != null) loading() else Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
+                error?.let { message -> item { ErrorNotice(message) { scope.launch { fetch(data.retryRefresh, fromPull = data.retryFromPull) } } } }
+                if (rows.isEmpty() && !busy && error == null) item { if (empty == null) EmptyNotice("暂无内容", "下拉刷新") else empty() }
+                if (showLoadMore && more && !busy && error == null) item { TextButton(onClick = hapticClick { scope.launch { fetch(false) } }, Modifier.fillMaxWidth()) { Text(if (rows.isEmpty()) "继续筛选" else "加载更多") } }
+                if (endOfList != null && !more && !busy && error == null && rows.isNotEmpty()) item(content = endOfList)
+            }
         }
+        if (stickyTabs == null) list(Modifier.fillMaxSize())
+        else StickyPageTabs(state, padding.calculateTopPadding(), stickyTabs, list)
     }
 }
 

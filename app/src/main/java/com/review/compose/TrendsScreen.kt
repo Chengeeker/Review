@@ -100,9 +100,7 @@ fun TrendsScreen(model: ReviewModel) {
                     }
                 }
             }
-            val glass = readingHeaderGlass(layer, { backdrop.origin }, color,
-                model.bool("liquidGlass"), model.bool("translucentNavigationGlass"))
-            Column(glass ?: Modifier.frostedBackdrop(color)) {
+            Column(Modifier.reviewPageHeader()) {
                 TopAppBar(title = { Text("微博热搜", fontWeight = reviewWeight(FontWeight.Bold), fontSize = 18.sp) }, navigationIcon = { if (standalone) IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = {
                     IconButton(onClick = hapticClick { model.query = ""; model.navigate("search") }) { Icon(Icons.Outlined.Search, "搜索") }; Spacer(Modifier.width(4.dp))
                 }, modifier = Modifier.reviewClickable { if (standalone) ownTop++ else model.tapTab(1) }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
