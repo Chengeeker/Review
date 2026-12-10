@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
@@ -29,10 +30,12 @@ import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
+internal val ReviewRefreshHeight = 70.dp
+
 @Composable
 fun ReviewRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier,
-    failed: Boolean = false, topInset: Dp = LocalContentTop.current, enabled: Boolean = true, content: @Composable BoxScope.() -> Unit) {
-    val state = rememberPullToRefreshState()
+    failed: Boolean = false, topInset: Dp = LocalContentTop.current, enabled: Boolean = true,
+    state: PullToRefreshState = rememberPullToRefreshState(), content: @Composable BoxScope.() -> Unit) {
     var wasRefreshing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var updated by remember { mutableStateOf(LocalTime.now()) }
@@ -47,13 +50,13 @@ fun ReviewRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifi
         }
     }
     val density = LocalDensity.current
-    val height = with(density) { 70.dp.toPx() }
+    val height = with(density) { ReviewRefreshHeight.toPx() }
     val armed = state.distanceFraction >= 1f
     val rotation by animateFloatAsState(if (armed) -180f else 0f, tween(200), label = "refresh-arrow")
-    Box(modifier.clipToBounds().pullToRefresh(isRefreshing || result != null, state, enabled = enabled, threshold = 70.dp, onRefresh = hapticClick(onRefresh))) {
+    Box(modifier.clipToBounds().pullToRefresh(isRefreshing || result != null, state, enabled = enabled, threshold = ReviewRefreshHeight, onRefresh = hapticClick(onRefresh))) {
         Box(Modifier.graphicsLayer { translationY = state.distanceFraction * height }, content = content)
         if (state.distanceFraction > 0f || isRefreshing || result != null) {
-            Box(Modifier.fillMaxWidth().padding(top = topInset).height(70.dp).graphicsLayer {
+            Box(Modifier.fillMaxWidth().padding(top = topInset).height(ReviewRefreshHeight).graphicsLayer {
                 translationY = (state.distanceFraction * height - height).coerceAtMost(0f) / 2f
                 alpha = state.distanceFraction.coerceIn(0f, 1f)
             }, contentAlignment = Alignment.Center) {

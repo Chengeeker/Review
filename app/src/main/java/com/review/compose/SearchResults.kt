@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -21,8 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -116,53 +117,59 @@ fun SearchResultsScreen(initial: String, gallery: (List<Media>, Int) -> Unit) {
     LaunchedEffect(submitted, revision) { state.scrollToItem(0); fetch(true) }
     val end by remember { derivedStateOf { val layout = state.layoutInfo; layout.visibleItemsInfo.lastOrNull()?.index?.let { it >= layout.totalItemsCount - 4 } ?: false } }
     LaunchedEffect(end, tab, posts.size, users.size) { if (end && error == null && !usersFailed && ((tab == "用户" && users.isNotEmpty()) || (tab != "用户" && tab != "超话" && posts.isNotEmpty()))) fetch() }
-    SearchPage(query, { query = it }, { if (query.text.isNotBlank()) { submitted = query.text.trim(); model.rememberSearch(submitted); revision++ } }, showBorder = false) { top ->
+    val refreshState = rememberPullToRefreshState()
+    val pullHeight = with(LocalDensity.current) { ReviewRefreshHeight.toPx() }
+    val filtersOffset = remember(state, refreshState, pullHeight) {
+        derivedStateOf { state.pageTabsOffset()?.plus((refreshState.distanceFraction * pullHeight).toInt()) }
+    }
+    val filterScroll = rememberScrollState()
+    SearchPage(query, { query = it }, {
+        if (query.text.isNotBlank()) { submitted = query.text.trim(); model.rememberSearch(submitted); revision++ }
+    }, showBorder = false, tabsOffset = filtersOffset, tabs = {
+        PrimaryScrollableTabRow(selected, minTabWidth = 0.dp, edgePadding = 0.dp, scrollState = filterScroll,
+            containerColor = Color.Transparent, divider = {}) {
+            tabs.forEachIndexed { index, title ->
+                Tab(index == selected, hapticClick { selected = index }, modifier = Modifier.height(PageTabsHeight),
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                    Text(title, Modifier.padding(horizontal = 14.dp), fontSize = if (index == selected) 14.5.sp else 14.sp,
+                        maxLines = 1, fontWeight = reviewWeight(if (index == selected) FontWeight.Bold else FontWeight.Normal))
+                }
+            }
+        }
+    }) { top ->
         ReviewRefresh(refreshing, { scope.launch { fetch(refresh = true, fromPull = true) } },
-            failed = error != null, topInset = top, enabled = !busy || refreshing) {
-            StickyPageTabs(state, top, tabs = {
-                PrimaryScrollableTabRow(selected, minTabWidth = 0.dp, edgePadding = 0.dp,
-                    containerColor = Color.Transparent, divider = {}) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(index == selected, hapticClick { selected = index }, modifier = Modifier.height(PageTabsHeight),
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-                            Text(title, Modifier.padding(horizontal = 14.dp), fontSize = if (index == selected) 14.5.sp else 14.sp,
-                                maxLines = 1, fontWeight = reviewWeight(if (index == selected) FontWeight.Bold else FontWeight.Normal))
-                        }
+            failed = error != null, topInset = top, enabled = !busy || refreshing, state = refreshState) {
+            LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(top = top, bottom = 24.dp)) {
+                header?.let { topic -> item("topic-header") { SearchTopicHeader(topic, gallery) } }
+                if (selected == 0) {
+                    users.firstOrNull()?.takeIf { it.id != header?.host?.id }?.let { user -> item("matched-user") { DirectSearchUser(user, matched = true) { model.openProfile(user) } } }
+                    topics.firstOrNull()?.let { topic -> item("matched-topic") { SearchTopicRow(topic, matched = true) } }
+                }
+                pageTabsPlaceholder()
+                when (tab) {
+                    "用户" -> {
+                        items(users, key = { "user:${it.id}" }) { user -> ReviewListItem(headlineContent = { Text(user.name, fontWeight = reviewWeight(FontWeight.Bold)) }, supportingContent = { Text(user.verified.ifBlank { "粉丝 ${user.followers}" }) }, leadingContent = { Avatar(user.name, user.avatar, verified = user.isVerified, verifiedType = user.verifiedType, shareWithProfile = true) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null, Modifier.size(14.dp)) }, modifier = Modifier.reviewClickable { model.openProfile(user) }) }
+                        if (usersFailed) item { TextButton(onClick = hapticClick { scope.launch { fetch(users.isEmpty()) } }) { Text("用户搜索暂时不可用，点击重试") } }
+                        else if (!busy && users.isEmpty()) item { SearchEmpty("暂无相关用户") }
+                    }
+                    "超话" -> { items(topics, key = { "topic:${topicId(it)}" }) { SearchTopicRow(it) }; if (topics.isEmpty() && !busy) item { SearchEmpty("暂无\"$submitted\"相关超话", topic = true) } }
+                    "图片" -> {
+                        val pictures = posts.flatMap { post -> post.images.mapIndexed { index, picture -> Triple(post, index, picture) } }.chunked(3)
+                        itemsIndexed(pictures, key = { index, _ -> "pictures:$index" }) { _, row -> Row(Modifier.padding(horizontal = 12.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { (post, index, picture) -> MediaImage(picture, "${post.author}的图片", Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).reviewClickable { gallery(post.images, index) }) }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        } }
+                        if (pictures.isEmpty() && !busy) item { SearchEmpty("暂无图片内容") }
+                    }
+                    else -> {
+                        val display = if (selected == 0) (listOfNotNull(topping) + posts).distinctBy(Post::id) else searchDisplayPosts(posts, tab)
+                        items(display, key = { "post:${it.id}" }) { PostRow(it, gallery) }
+                        if (display.isEmpty() && !busy && error == null) item { SearchEmpty("暂无\"$tab\"相关内容") }
                     }
                 }
-            }) { listModifier ->
-                LazyColumn(listModifier, state, contentPadding = PaddingValues(top = top, bottom = 24.dp)) {
-                    header?.let { topic -> item("topic-header") { SearchTopicHeader(topic, gallery) } }
-                    if (selected == 0) {
-                        users.firstOrNull()?.takeIf { it.id != header?.host?.id }?.let { user -> item("matched-user") { Box(Modifier.padding(start = 14.dp, top = 10.dp, end = 14.dp)) { DirectSearchUser(user, matched = true) { model.openProfile(user) } } } }
-                        topics.firstOrNull()?.let { topic -> item("matched-topic") { SearchTopicRow(topic, matched = true) } }
-                    }
-                    pageTabsPlaceholder()
-                    when (tab) {
-                        "用户" -> {
-                            items(users, key = { "user:${it.id}" }) { user -> ReviewListItem(headlineContent = { Text(user.name, fontWeight = reviewWeight(FontWeight.Bold)) }, supportingContent = { Text(user.verified.ifBlank { "粉丝 ${user.followers}" }) }, leadingContent = { Avatar(user.name, user.avatar, verified = user.isVerified, verifiedType = user.verifiedType, shareWithProfile = true) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null, Modifier.size(14.dp)) }, modifier = Modifier.reviewClickable { model.openProfile(user) }) }
-                            if (usersFailed) item { TextButton(onClick = hapticClick { scope.launch { fetch(users.isEmpty()) } }) { Text("用户搜索暂时不可用，点击重试") } }
-                            else if (!busy && users.isEmpty()) item { SearchEmpty("暂无相关用户") }
-                        }
-                        "超话" -> { items(topics, key = { "topic:${topicId(it)}" }) { SearchTopicRow(it) }; if (topics.isEmpty() && !busy) item { SearchEmpty("暂无\"$submitted\"相关超话", topic = true) } }
-                        "图片" -> {
-                            val pictures = posts.flatMap { post -> post.images.mapIndexed { index, picture -> Triple(post, index, picture) } }.chunked(3)
-                            itemsIndexed(pictures, key = { index, _ -> "pictures:$index" }) { _, row -> Row(Modifier.padding(horizontal = 12.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { (post, index, picture) -> MediaImage(picture, "${post.author}的图片", Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).reviewClickable { gallery(post.images, index) }) }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            } }
-                            if (pictures.isEmpty() && !busy) item { SearchEmpty("暂无图片内容") }
-                        }
-                        else -> {
-                            val display = if (selected == 0) (listOfNotNull(topping) + posts).distinctBy(Post::id) else searchDisplayPosts(posts, tab)
-                            items(display, key = { "post:${it.id}" }) { PostRow(it, gallery) }
-                            if (display.isEmpty() && !busy && error == null) item { SearchEmpty("暂无\"$tab\"相关内容") }
-                        }
-                    }
-                    if (busy) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
-                    error?.let { item { ErrorNotice(it) { scope.launch { fetch(retryRefresh, retryFromPull) } } } }
-                    if (!busy && error == null && tab != "超话" && (if (tab == "用户") userNext else next) != "0") item { TextButton(onClick = hapticClick { scope.launch { fetch() } }, modifier = Modifier.fillMaxWidth()) { Text("加载更多") } }
-                }
+                if (busy) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
+                error?.let { item { ErrorNotice(it) { scope.launch { fetch(retryRefresh, retryFromPull) } } } }
+                if (!busy && error == null && tab != "超话" && (if (tab == "用户") userNext else next) != "0") item { TextButton(onClick = hapticClick { scope.launch { fetch() } }, modifier = Modifier.fillMaxWidth()) { Text("加载更多") } }
             }
         }
     }
@@ -179,11 +186,9 @@ fun topicId(item: JSONObject) = item.optString("page_id").ifBlank { item.optStri
     val model = LocalReview.current; val colors = MaterialTheme.colorScheme
     val title = item.optString("title").let { if (it.endsWith("超话")) it else "${it}超话" }
     val click = { model.openTopic(item) }
-    val dark = colors.background.luminance() < .5f
-    Surface(Modifier.padding(start = if (matched) 14.dp else 0.dp, top = if (matched) 6.dp else 0.dp, end = if (matched) 14.dp else 0.dp, bottom = if (matched) 8.dp else 0.dp)
-        .then(if (matched) Modifier.glassEdgeShadow(GlassShadow(8f, 2f, Color.Black.copy(alpha = if (dark) .25f else .04f)), cornerRadius = 16.dp, clearCenter = false) else Modifier)
-        .reviewClickable(onClick = click), shape = RoundedCornerShape(if (matched) 16.dp else 0.dp), color = if (matched) { if (dark) Color(0xFF1E1F24) else colors.surfaceContainerHighest.copy(alpha = .55f) } else Color.Transparent,
-        border = if (matched) BorderStroke(.8.dp, (if (dark) Color.White else Color.Black).copy(alpha = .12f)) else null) {
+    val margin = if (matched) Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth() else Modifier
+    Surface(margin.reviewClickable(onClick = click), shape = RoundedCornerShape(if (matched) 22.dp else 0.dp),
+        color = if (matched) colors.surfaceContainerLowest else Color.Transparent) {
         Row(Modifier.padding(horizontal = if (matched) 14.8.dp else 16.dp, vertical = if (matched) 14.8.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(if (matched) 50.dp else 48.dp).clip(RoundedCornerShape(12.dp)).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
                 val image = secureImage(item.optString("image")); if (image.isNotBlank()) MediaImage(Media(image), title, Modifier.fillMaxSize()) else Icon(Icons.Rounded.Diamond, null, tint = colors.onPrimaryContainer)
@@ -202,9 +207,9 @@ fun topicId(item: JSONObject) = item.optString("page_id").ifBlank { item.optStri
 
 @Composable fun SearchTopicHeader(topic: TopicHeader, gallery: (List<Media>, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme; val model = LocalReview.current; val context = LocalContext.current
-    val dark = colors.background.luminance() < .5f
     val title = "#${topic.title.trim('#')}#"
-    Surface(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).glassEdgeShadow(GlassShadow(8f, 2f, Color.Black.copy(alpha = if (dark) .2f else .04f)), cornerRadius = 16.dp, clearCenter = false), color = if (dark) Color(0xFF1E1F24) else colors.surfaceContainerHighest.copy(alpha = .55f), shape = RoundedCornerShape(16.dp), border = BorderStroke(.8.dp, colors.outlineVariant.copy(alpha = if (dark) .2f else .4f))) {
+    Surface(Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth(),
+        color = colors.surfaceContainerLowest, shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.padding(12.8.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 val image = topic.image.ifBlank { topic.host?.avatar.orEmpty() }
@@ -225,7 +230,7 @@ fun topicId(item: JSONObject) = item.optString("page_id").ifBlank { item.optStri
             }
             if (topic.summary.isNotBlank()) {
                 Spacer(Modifier.height(10.dp)); val bold = reviewWeight(FontWeight.Bold)
-                Text(androidx.compose.ui.text.buildAnnotatedString { pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.primary, fontWeight = bold)); append("导语："); pop(); append(topic.summary) }, Modifier.fillMaxWidth().background(colors.surfaceContainerLowest.copy(alpha = if (dark) .4f else .6f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 7.dp), fontSize = 12.5.sp, lineHeight = 16.875.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(androidx.compose.ui.text.buildAnnotatedString { pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.primary, fontWeight = bold)); append("导语："); pop(); append(topic.summary) }, Modifier.fillMaxWidth(), fontSize = 12.5.sp, lineHeight = 16.875.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }

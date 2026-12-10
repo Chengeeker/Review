@@ -1589,7 +1589,12 @@ class NavigationTest {
         val previous = field.get(model.repository.api)
         field.set(model.repository.api, client)
         try {
-            compose.runOnIdle { model.changeMode(false); model.navigate("searchResults:test") }
+            compose.runOnIdle {
+                model.changeMode(false)
+                model.updateTheme(2)
+                model.setOption("liquidGlass", true)
+                model.navigate("searchResults:test")
+            }
             val tabs = compose.onNodeWithText("综合").assertIsDisplayed()
             compose.onNodeWithText("首屏话题卡片").assertDoesNotExist()
             headerGate.countDown()
@@ -1598,6 +1603,17 @@ class NavigationTest {
             val user = compose.onNodeWithText("首屏用户卡片").assertIsDisplayed()
             assertTrue(header.fetchSemanticsNode().boundsInRoot.top < user.fetchSemanticsNode().boundsInRoot.top)
             assertTrue(user.fetchSemanticsNode().boundsInRoot.top < tabs.fetchSemanticsNode().boundsInRoot.top)
+            val density = compose.activity.resources.displayMetrics.density
+            val upperEdge = (tabs.fetchSemanticsNode().boundsInRoot.center.y - 23 * density).toInt()
+            val bitmap = captureBitmap()
+            try {
+                val strip = android.graphics.Color.rgb(27, 28, 32)
+                assertEquals(strip, bitmap.getPixel(8, upperEdge))
+                assertEquals(strip, bitmap.getPixel(0, upperEdge))
+                assertEquals(strip, bitmap.getPixel(bitmap.width - 1, upperEdge))
+            } finally {
+                bitmap.recycle()
+            }
             val list = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("首屏用户卡片")))
             repeat(2) { round ->
                 list.performTouchInput {

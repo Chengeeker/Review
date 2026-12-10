@@ -18,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -62,29 +65,36 @@ fun ReviewModel.openSearchResults(value: String) {
 }
 
 @Composable
-fun SearchPage(query: TextFieldValue, edit: (TextFieldValue) -> Unit, search: () -> Unit, showBorder: Boolean = true,
-    content: @Composable (androidx.compose.ui.unit.Dp) -> Unit) {
+internal fun SearchPage(query: TextFieldValue, edit: (TextFieldValue) -> Unit, search: () -> Unit, showBorder: Boolean = true,
+    tabsOffset: State<Int?>? = null, tabs: @Composable () -> Unit = {}, content: @Composable (androidx.compose.ui.unit.Dp) -> Unit) {
     val model = LocalReview.current; val colors = MaterialTheme.colorScheme
     val layer = rememberGraphicsLayer(); val backdrop = remember(layer) { ReviewBackdrop(layer) }
     val focus = LocalFocusManager.current
     val submit = { focus.clearFocus(); search() }
     val top = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
+    val pinned by remember(tabsOffset) { derivedStateOf { tabsOffset?.value == 0 } }
+    val tabsInline by remember(tabsOffset) { derivedStateOf { (tabsOffset?.value ?: 0) > 0 } }
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().clipToBounds()) {
             Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background)) { content(top) }
-            TopAppBar(title = {
-                BasicTextField(query, edit, Modifier.fillMaxWidth().height(40.dp).background(colors.surfaceContainerHighest.copy(alpha = .5f), RoundedCornerShape(20.dp)), singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 18.125.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }), decorationBox = { inner ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(38.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
-                            Box(Modifier.weight(1f)) { if (query.text.isEmpty()) Text("搜索微博、话题、用户...", fontSize = 14.sp, color = colors.onSurfaceVariant.copy(alpha = .6f)); inner() }
-                            if (query.text.isNotEmpty()) IconButton(onClick = hapticClick { edit(TextFieldValue()) }, modifier = Modifier.width(36.dp)) { Icon(Icons.Outlined.Close, "清空", Modifier.size(18.dp)) }
-                        }
-                    })
-            }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
-                actions = { Text("搜索", Modifier.padding(start = 4.dp, end = 12.dp).reviewClickable(onClick = submit).padding(horizontal = 10.dp, vertical = 8.dp), color = colors.primary, fontSize = 15.sp, fontWeight = reviewWeight(FontWeight.Bold)) },
-                expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), modifier = Modifier.reviewPageHeader(showBorder = showBorder))
+            if (tabsInline) Box(Modifier.offset { IntOffset(0, top.roundToPx() + (tabsOffset?.value ?: 0)) }
+                .background(colors.background)) { tabs() }
+            Column(Modifier.fillMaxWidth().reviewPageHeader(showBorder = showBorder)) {
+                TopAppBar(title = {
+                    BasicTextField(query, edit, Modifier.fillMaxWidth().height(40.dp).background(colors.onSurface.copy(alpha = .07f).compositeOver(colors.background), RoundedCornerShape(20.dp)), singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 18.125.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }), decorationBox = { inner ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(38.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
+                                Box(Modifier.weight(1f)) { if (query.text.isEmpty()) Text("搜索微博、话题、用户...", fontSize = 14.sp, color = colors.onSurfaceVariant.copy(alpha = .6f)); inner() }
+                                if (query.text.isNotEmpty()) IconButton(onClick = hapticClick { edit(TextFieldValue()) }, modifier = Modifier.width(36.dp)) { Icon(Icons.Outlined.Close, "清空", Modifier.size(18.dp)) }
+                            }
+                        })
+                }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+                    actions = { Text("搜索", Modifier.padding(start = 4.dp, end = 12.dp).reviewClickable(onClick = submit).padding(horizontal = 10.dp, vertical = 8.dp), color = colors.primary, fontSize = 15.sp, fontWeight = reviewWeight(FontWeight.Bold)) },
+                    expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
+                if (pinned) tabs()
+            }
         }
     }
 }
@@ -166,9 +176,10 @@ fun SearchScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
 fun DirectSearchUser(user: User, matched: Boolean = false, click: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .5f
-    Surface(Modifier.padding(top = if (matched) 0.dp else 4.dp, bottom = 4.dp)
-        .then(if (matched) Modifier.glassEdgeShadow(GlassShadow(8f, 2f, Color.Black.copy(alpha = if (dark) .25f else .04f)), cornerRadius = 16.dp, clearCenter = false) else Modifier)
-        .reviewClickable(onClick = click), shape = RoundedCornerShape(16.dp), color = if (matched && dark) Color(0xFF1E1F24) else colors.surfaceContainerHighest.copy(alpha = if (matched) .55f else .45f), border = BorderStroke(.8.dp, (if (dark) Color.White else Color.Black).copy(alpha = .12f))) {
+    val margin = if (matched) Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth() else Modifier.padding(vertical = 4.dp)
+    Surface(margin.reviewClickable(onClick = click), shape = RoundedCornerShape(if (matched) 22.dp else 16.dp),
+        color = if (matched) colors.surfaceContainerLowest else colors.surfaceContainerHighest.copy(alpha = .45f),
+        border = if (matched) null else BorderStroke(.8.dp, (if (dark) Color.White else Color.Black).copy(alpha = .12f))) {
         Row(Modifier.padding(if (matched) 14.8.dp else 12.8.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(user.name, user.avatar, Modifier.size(if (matched) 50.dp else 48.dp), user.isVerified, user.verifiedType, shareWithProfile = true); Spacer(Modifier.width(if (matched) 14.dp else 12.dp))
             Column(Modifier.weight(1f)) {
