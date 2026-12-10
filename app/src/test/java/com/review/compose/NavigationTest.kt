@@ -1932,7 +1932,7 @@ class NavigationTest {
                 assertEquals(before, tabBounds("综合").top, 2f)
             }
             compose.runOnIdle { model.back() }
-            for ((route, label) in listOf("favorites" to "我的赞", "relations:42:false" to "关注",
+            for ((route, label) in listOf("favorites" to "我的赞", "relations:42:false" to "关注列表",
                 "notificationsList:mentions" to "@我的微博", "groups" to "个人分组")) {
                 compose.runOnIdle { model.navigate(route) }
                 checkModes { background -> checkEdges(label, background) }
