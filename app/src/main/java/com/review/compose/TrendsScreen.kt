@@ -106,7 +106,13 @@ fun TrendsScreen(model: ReviewModel) {
                 TopAppBar(title = { Text("微博热搜", fontWeight = reviewWeight(FontWeight.Bold), fontSize = 18.sp) }, navigationIcon = { if (standalone) IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = {
                     IconButton(onClick = hapticClick { model.query = ""; model.navigate("search") }) { Icon(Icons.Outlined.Search, "搜索") }; Spacer(Modifier.width(4.dp))
                 }, modifier = Modifier.reviewClickable { if (standalone) ownTop++ else model.tapTab(1) }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
-                PrimaryScrollableTabRow(pager.currentPage, minTabWidth = 0.dp, edgePadding = 0.dp, containerColor = Color.Transparent) {
+                PrimaryScrollableTabRow(
+                    selectedTabIndex = pager.currentPage,
+                    minTabWidth = 0.dp,
+                    edgePadding = 0.dp,
+                    containerColor = Color.Transparent,
+                    divider = {},
+                ) {
                     categories.forEachIndexed { index, item ->
                         val selected = pager.currentPage == index
                         Tab(selected, hapticClick { scope.launch { pager.animateScrollToPage(index) } }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
