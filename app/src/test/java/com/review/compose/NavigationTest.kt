@@ -1863,6 +1863,7 @@ class NavigationTest {
         val previous = field.get(model.repository.api)
         field.set(model.repository.api, client)
         val density = compose.activity.resources.displayMetrics.density
+        val verticalList = hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
         fun tabBounds(label: String) = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         fun checkEdges(label: String, background: Int) {
             val box = tabBounds(label)
@@ -1895,7 +1896,7 @@ class NavigationTest {
                 model.openTopic(org.json.JSONObject().put("page_id", "100808" + "a".repeat(32)).put("title", "吸顶测试"))
             }
             compose.waitUntil(15000) { compose.onNodeWithText("专题测试正文 0").isDisplayed() }
-            val topicList = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("专题测试正文", substring = true)))
+            val topicList = compose.onNode(verticalList and hasAnyDescendant(hasText("专题测试正文", substring = true)))
             checkModes { background ->
                 val before = tabBounds("热门").top
                 checkEdges("热门", background)
@@ -1910,7 +1911,7 @@ class NavigationTest {
             }
             compose.runOnIdle { model.back(); model.navigate("trends") }
             compose.waitUntil(15000) { compose.onNodeWithText("热搜测试正文 0").isDisplayed() }
-            val trendsList = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("热搜测试正文", substring = true)))
+            val trendsList = compose.onNode(verticalList and hasAnyDescendant(hasText("热搜测试正文", substring = true)))
             checkModes { background ->
                 val top = tabBounds("文娱").top
                 checkEdges("文娱", background)
@@ -1921,7 +1922,7 @@ class NavigationTest {
             }
             compose.runOnIdle { model.back(); model.navigate("searchResults:吸顶") }
             compose.waitUntil(15000) { compose.onNodeWithText("专题测试正文 0").isDisplayed() }
-            val searchList = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("专题测试正文", substring = true)))
+            val searchList = compose.onNode(verticalList and hasAnyDescendant(hasText("专题测试正文", substring = true)))
             checkModes { background ->
                 val before = tabBounds("综合").top
                 checkEdges("综合", background)
