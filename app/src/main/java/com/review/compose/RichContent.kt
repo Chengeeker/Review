@@ -80,17 +80,22 @@ fun ReviewModel.openLink(raw: String, title: String = "") {
     else navigate("browser:${Uri.encode(url)}")
 }
 
+private val commentPhotoPagePath = Regex("/h5/comment/compic_id/1022:(?:[0-9]{16,31}|[0-9a-fA-F]{32,64})/?")
+private val commentPhotoImagePath = Regex("/[^?#]+\\.(jpg|jpeg|png|gif|webp)", RegexOption.IGNORE_CASE)
+
 internal fun isCommentPhotoPage(url: String): Boolean = runCatching { java.net.URI(url) }.getOrNull()?.let {
-    it.scheme == "https" && it.host == "photo.weibo.com" && it.userInfo == null && it.port in setOf(-1, 443) &&
-        it.path.orEmpty().matches(Regex("/h5/comment/compic_id/1022:230597[0-9a-fA-F]{32}/?"))
+    it.scheme == "https" && it.host == "photo.weibo.com" && it.userInfo == null && (it.port == -1 || it.port == 443) &&
+        commentPhotoPagePath.matches(it.path.orEmpty())
 } == true
 
-internal fun commentPhotoImage(html: String): String? = Jsoup.parse(html).select(".img-box img[src]")
-    .asSequence().map { secureImage(it.attr("src")) }.firstOrNull { value ->
-        runCatching { java.net.URI(value) }.getOrNull()?.let { uri ->
-            uri.host?.endsWith(".sinaimg.cn") == true && uri.path.orEmpty().matches(Regex("/[^?#]+\\.(jpg|jpeg|png|gif|webp)", RegexOption.IGNORE_CASE))
-        } == true
-    }
+internal fun commentPhotoImages(html: String): List<Media> = Jsoup.parse(html).select(".img-box img[src]")
+    .asSequence().mapNotNull { element ->
+        val url = secureImage(element.attr("src"))
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return@mapNotNull null
+        if (uri.scheme != "https" || uri.userInfo != null || (uri.port != -1 && uri.port != 443) ||
+            uri.host?.endsWith(".sinaimg.cn") != true || !commentPhotoImagePath.matches(uri.path.orEmpty())) return@mapNotNull null
+        Media(url = url, gif = uri.path.endsWith(".gif", ignoreCase = true))
+    }.distinctBy { commentImageIdentity(it.url) }.toList()
 
 internal fun isWeiboShortLink(url: String): Boolean = runCatching { java.net.URI(url) }.getOrNull()?.let {
     it.scheme == "https" && it.userInfo == null && it.port in setOf(-1, 443) && it.host in setOf("t.cn", "www.t.cn") &&

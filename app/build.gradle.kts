@@ -17,8 +17,8 @@ android {
         applicationId = "com.review"
         minSdk = 26
         targetSdk = 36
-        versionCode = 299
-        versionName = "3.18.19"
+        versionCode = 300
+        versionName = "3.18.20"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {

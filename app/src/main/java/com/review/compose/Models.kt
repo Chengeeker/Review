@@ -148,14 +148,16 @@ fun parsePost(o: JSONObject, depth: Int = 0): Post {
     val images = if (ids != null) (0 until ids.length()).mapNotNull { index ->
         val id = ids.optString(index)
         val info = infos?.optJSONObject(id)
-        val url = info?.optJSONObject("largest")?.optString("url")
-            ?: info?.optJSONObject("original")?.optString("url")
-            ?: info?.optJSONObject("bmiddle")?.optString("url")
+        val url = listOf("largest", "original", "large", "bmiddle").firstNotNullOfOrNull { key ->
+            info?.optJSONObject(key)?.optString("url")?.takeIf(String::isNotBlank)
+        }
             ?: if (id.matches(Regex("[a-zA-Z0-9]+"))) "https://wx1.sinaimg.cn/large/$id.jpg" else ""
         secureImage(url).takeIf { it.isNotEmpty() }?.let { pictureMedia(info ?: JSONObject(), it) }
     } else o.optJSONArray("pics").objects().mapNotNull {
-        secureImage(it.optJSONObject("large")?.optString("url") ?: it.optString("url"))
-            .takeIf(String::isNotEmpty)?.let { url -> pictureMedia(it, url) }
+        val url = listOf("largest", "original", "large").firstNotNullOfOrNull { key ->
+            it.optJSONObject(key)?.optString("url")?.takeIf(String::isNotBlank)
+        } ?: it.optString("url")
+        secureImage(url).takeIf(String::isNotEmpty)?.let { source -> pictureMedia(it, source) }
     }
     val media = mutableListOf<Media>()
     o.optJSONObject("mix_media_info")?.optJSONArray("items").objects().forEach { item ->

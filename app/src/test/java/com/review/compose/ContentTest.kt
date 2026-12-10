@@ -22,18 +22,41 @@ class ContentTest {
     @Test fun commentPhotoPagesAndMediaUseTrustedHighResolutionSources() {
         val page = "https://photo.weibo.com/h5/comment/compic_id/1022:23144788a40e27e269ae15639eaaf0024adb93"
         assertTrue(isCommentPhotoPage(page))
+        assertTrue(isCommentPhotoPage("https://photo.weibo.com/h5/comment/compic_id/1022:2329751234567890123456"))
+        assertFalse(isCommentPhotoPage("https://photo.weibo.com/h5/comment/compic_id/1022:1234abcdef"))
         assertTrue(isCommentPhotoPage("https://photo.weibo.com/h5/comment/compic_id/1022:2305974e19620d09b6e958141338527c378046"))
         assertFalse(isCommentPhotoPage(page.replace("photo.weibo.com", "photo.weibo.com.example.org")))
         assertFalse(isCommentPhotoPage("https://photo.weibo.com/h5/comment/compic_id/invalid"))
         val image = "https://wx1.sinaimg.cn/bmiddle/006AMmvKgy1ij1y25qoijj32c0340npd.jpg"
         val largeImage = image.replace("/bmiddle/", "/orj960/")
-        assertEquals(largeImage, commentPhotoImage("<div class='img-box'><img src='$image'></div>"))
-        assertNull(commentPhotoImage("<div class='img-box'><img src='https://evil.example/a.jpg'></div>"))
-        assertNull(commentPhotoImage("<title>登录</title>"))
+        val images = (1..6).map { "https://wx1.sinaimg.cn/bmiddle/group$it.jpg" }
+        val groupHtml = (images + images.first() + "https://evil.example/a.jpg").joinToString("") {
+            "<div class='img-box'><img src='$it'></div>"
+        }
+        assertEquals(images, commentPhotoImages(groupHtml).map { it.url })
+        assertTrue(commentPhotoImages("<title>登录</title>").isEmpty())
         assertEquals(largeImage, parseComment(JSONObject().put("id", "1").put("pic", image)).images.single().url)
         val gif = "https://wx1.sinaimg.cn/bmiddle/animation.gif"
         assertEquals(gif, parseComment(JSONObject().put("id", "2").put("pic", gif)).images.single().url)
     }
+    @Test fun galleryOriginalPrefersTrustedLargeSourcesWithoutChangingSignedImages() {
+        assertEquals("https://wx1.sinaimg.cn/large/a.jpg", galleryOriginalUrl("https://wx1.sinaimg.cn/orj960/a.jpg"))
+        for (url in listOf("https://wx1.sinaimg.cn/thumbnail/a.gif", "https://wx1.sinaimg.cn/orj960/a.jpg?token=123",
+            "https://wx1.sinaimg.cn.evil.example/orj960/a.jpg", "https://wx1.sinaimg.cn/original/a.jpg")) {
+            assertEquals(url, galleryOriginalUrl(url))
+        }
+        val post = parsePost(JSONObject("""{"id":"1","pic_ids":["a"],"pic_infos":{"a":{
+            "largest":{"url":""},"original":{"url":"https://wx1.sinaimg.cn/original/a.jpg"},"bmiddle":{"url":"https://wx1.sinaimg.cn/bmiddle/a.jpg"}
+        }}}"""))
+        assertEquals("https://wx1.sinaimg.cn/original/a.jpg", post.images.single().url)
+    }
+
+    @Test fun galleryOriginalUsesArticleSourceWhileReadingUsesSizedPreview() {
+        val article = parseArticle("""<div node-type="contentBody"><img srcset="https://example.com/preview.jpg 800w, https://example.com/big.jpg 1600w" data-original="https://example.com/original.jpg"></div>""")
+        assertEquals("https://example.com/preview.jpg", article.blocks.single().image)
+        assertEquals("https://example.com/original.jpg", article.blocks.single().original)
+    }
+
     @Test fun officialWebLinksReuseNativeDestinations() {
         assertEquals("place:8008644030000000000", officialWebRoute("https://weibo.com/p/1001018008644030000000000"))
         assertEquals("place:B2094653D36BA1FB409B", officialWebRoute("https://m.weibo.cn/p/index?containerid=100101B2094653D36BA1FB409B"))

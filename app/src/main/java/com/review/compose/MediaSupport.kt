@@ -3,6 +3,7 @@ package com.review.compose
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
@@ -10,6 +11,8 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.LruCache
+import coil.Coil
+import coil.annotation.ExperimentalCoilApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -19,6 +22,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -29,6 +33,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.sqrt
 
+private class MediaDownloadException(val status: Int) : IOException("媒体下载失败（$status）")
+
 private suspend fun okhttp3.Call.download(file: File, limit: Long): String? = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : okhttp3.Callback {
@@ -38,7 +44,7 @@ private suspend fun okhttp3.Call.download(file: File, limit: Long): String? = su
                 val redirect = response.use {
                     if (it.code in 300..399) it.header("Location")?.takeIf(String::isNotBlank) ?: throw IOException("无效的媒体跳转")
                     else {
-                        if (!it.isSuccessful) throw IOException("媒体下载失败（${it.code}）")
+                        if (!it.isSuccessful) throw MediaDownloadException(it.code)
                         val body = it.body ?: throw IOException("媒体为空")
                         require(body.contentLength() <= limit) { "媒体超过大小上限" }
                         body.byteStream().use { input -> file.outputStream().use { output ->
@@ -65,6 +71,34 @@ internal fun highQualityPreviewUrl(url: String): String = runCatching {
     val start = uri.scheme.length + 3 + uri.rawAuthority.length + 1
     url.replaceRange(start, start + parts[0].length, "orj960")
 }.getOrDefault(url)
+
+private val sizedGalleryImagePath = Regex("/(?:thumbnail|middle|bmiddle|small|square|(?:orj|mw|cmw)[0-9]+)/[a-zA-Z0-9]+\\.(?:jpg|jpeg|png|webp|bmp|heic)", RegexOption.IGNORE_CASE)
+
+internal fun galleryOriginalUrl(url: String): String {
+    val uri = url.toHttpUrlOrNull() ?: return url
+    if (!uri.isHttps || uri.username.isNotEmpty() || uri.password.isNotEmpty() || uri.query != null ||
+        !uri.host.endsWith(".sinaimg.cn") || !sizedGalleryImagePath.matches(uri.encodedPath)) return url
+    return uri.newBuilder().setPathSegment(0, "large").build().toString()
+}
+
+internal data class GalleryImageFile(val url: String, val file: File)
+
+private const val IMAGE_DOWNLOAD_LIMIT = 64L * 1024 * 1024
+
+@OptIn(ExperimentalCoilApi::class)
+private fun copyCachedImage(context: Context, key: String, target: File): Boolean = runCatching {
+    Coil.imageLoader(context).diskCache?.openSnapshot(key)?.use { snapshot ->
+        val source = snapshot.data.toFile()
+        val expected = source.length()
+        if (expected <= 0L || expected > IMAGE_DOWNLOAD_LIMIT) return@use false
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.absolutePath, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return@use false
+        source.inputStream().use { input ->
+            target.outputStream().use { output -> input.copyTo(output, 128 * 1024) == expected }
+        }
+    } ?: false
+}.getOrDefault(false)
 
 internal fun previewDecodeSize(media: Media, width: Int, height: Int, fit: Boolean): androidx.compose.ui.unit.IntSize {
     val w = width.coerceIn(1, 2048); val h = height.coerceIn(1, 2048)
@@ -207,19 +241,24 @@ object MediaFiles {
         else MessageDigest.getInstance("SHA-256").digest(cookie.toByteArray()).joinToString("") { "%02x".format(it) } + ":$url"
     suspend fun fetch(context: Context, url: String, cookie: String = "", video: Boolean = false): File = withContext(Dispatchers.IO) {
         require(secureImage(url).isNotBlank()) { "媒体地址无效" }
-        val hash = MessageDigest.getInstance("SHA-256").digest(cacheKey(url, cookie).toByteArray()).joinToString("") { "%02x".format(it) }
+        val key = cacheKey(url, cookie)
+        val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
         gates[(hash.hashCode() and Int.MAX_VALUE) % gates.size].withLock {
             val directory = File(context.cacheDir, if (video) "video" else "originals").apply { mkdirs() }
             val output = File(directory, hash)
             if (output.isFile && output.length() > 0) return@withLock output
             val temporary = File(directory, "$hash-${java.util.UUID.randomUUID()}.part")
             try {
+                if (!video && copyCachedImage(context, key, temporary)) {
+                    coroutineContext.ensureActive()
+                    if (temporary.renameTo(output)) return@withLock output
+                }
                 var address = url
                 repeat(6) {
                     coroutineContext.ensureActive()
                     val builder = Request.Builder().url(address).header("Referer", "https://weibo.com/").header("User-Agent", ApiClient.USER_AGENT)
                     privateMediaCookie(address, cookie).takeIf(String::isNotBlank)?.let { builder.header("Cookie", it) }
-                    val redirect = client.newCall(builder.build()).download(temporary, if (video) 15L * 1024 * 1024 * 1024 else 64L * 1024 * 1024)
+                    val redirect = client.newCall(builder.build()).download(temporary, if (video) 15L * 1024 * 1024 * 1024 else IMAGE_DOWNLOAD_LIMIT)
                     if (redirect != null) {
                         val next = address.toHttpUrl().resolve(redirect) ?: throw IOException("无效的媒体跳转")
                         require(next.isHttps && next.username.isEmpty() && next.password.isEmpty()) { "媒体跳转不安全" }
@@ -232,10 +271,25 @@ object MediaFiles {
             } finally { temporary.delete() }
         }
     }
-    suspend fun decode(context: Context, media: Media, cookie: String): Bitmap = withContext(Dispatchers.IO) {
-        val key = cacheKey(media.url, cookie)
+    internal suspend fun fetchGalleryImage(context: Context, media: Media, cookie: String): GalleryImageFile {
+        val preferred = if (media.gif || media.card) media.url else galleryOriginalUrl(media.url)
+        if (preferred != media.url) {
+            val alternate = highQualityPreviewUrl(media.url)
+            for (url in listOf(preferred, alternate).distinct().filter { it != media.url }) {
+                try {
+                    return GalleryImageFile(url, fetch(context, url, cookie))
+                } catch (failure: MediaDownloadException) {
+                    if (failure.status !in setOf(403, 404, 410)) throw failure
+                }
+            }
+        }
+        return GalleryImageFile(media.url, fetch(context, media.url, cookie))
+    }
+
+    internal suspend fun decode(source: GalleryImageFile, cookie: String): Bitmap = withContext(Dispatchers.IO) {
+        val key = cacheKey(source.url, cookie)
         bitmaps.get(key)?.let { return@withContext it }
-        val file = fetch(context, media.url, cookie)
+        val file = source.file
         val bitmap = if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_HARDWARE
             val pixels = info.size.width.toDouble() * info.size.height
@@ -247,17 +301,17 @@ object MediaFiles {
             require(options.outWidth > 0 && options.outHeight > 0) { "图片无法解码" }
             options.inJustDecodeBounds = false; options.inSampleSize = 1
             while (options.outWidth.toLong() * options.outHeight / options.inSampleSize / options.inSampleSize > budget / 16) options.inSampleSize *= 2
-            android.graphics.BitmapFactory.decodeFile(file.absolutePath, options) ?: throw IOException("图片无法解码")
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: throw IOException("图片无法解码")
+            orientGalleryBitmap(decoded, galleryPhotoOrientation(file))
         }
         bitmaps.put(key, bitmap)
-        withContext(Dispatchers.Main) { hdr[media.url] = Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap() }
         bitmap
     }
     suspend fun save(context: Context, media: Media, model: ReviewModel): Uri = withContext(Dispatchers.IO) {
         val isVideo = media.video.isNotBlank() && !media.live
         val resolved = if (isVideo && (videoObjectId(media.video) != null || liveRoomId(media.video) != null)) model.repository.resolveVideo(model.sessionCookie, media.video) else media
-        val url = if (isVideo) resolved.video else resolved.url
-        val file = fetch(context, url, model.sessionCookie, isVideo)
+        val file = if (isVideo) fetch(context, resolved.video, model.sessionCookie, video = true)
+            else fetchGalleryImage(context, resolved, model.sessionCookie).file
         val header = ByteArray(16).also { file.inputStream().use { input -> input.read(it) } }
         val signature = String(header, Charsets.US_ASCII).trimStart()
         require(!signature.startsWith("#EXTM3U") && !signature.startsWith("<")) { "服务返回了播放列表或网页，未取得可保存的媒体文件" }

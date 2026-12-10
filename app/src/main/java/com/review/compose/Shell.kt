@@ -66,10 +66,10 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
     val dark = when (model.theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     val activity = androidx.activity.compose.LocalActivity.current
     var openGallery by remember { mutableStateOf<GalleryRequest?>(null) }
-    LaunchedEffect(model.linkedCommentPhoto) {
-        model.linkedCommentPhoto?.let { url ->
-            openGallery = GalleryRequest(listOf(Media(url)), 0)
-            model.linkedCommentPhoto = null
+    LaunchedEffect(model.linkedCommentPhotos) {
+        if (model.linkedCommentPhotos.isNotEmpty()) {
+            openGallery = GalleryRequest(model.linkedCommentPhotos, 0)
+            model.linkedCommentPhotos = emptyList()
         }
     }
     val darkBars = dark || model.screen.startsWith("video:") || openGallery?.sources?.isNotEmpty() == true

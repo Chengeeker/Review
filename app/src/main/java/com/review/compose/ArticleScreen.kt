@@ -42,7 +42,7 @@ import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 
 data class ArticleInline(val text: String, val url: String = "")
-data class ArticleBlock(val text: String = "", val inlines: List<ArticleInline> = emptyList(), val heading: Boolean = false, val image: String = "", val ratio: Float = 1.5f, val caption: String = "")
+data class ArticleBlock(val text: String = "", val inlines: List<ArticleInline> = emptyList(), val heading: Boolean = false, val image: String = "", val ratio: Float = 1.5f, val caption: String = "", val original: String = "")
 data class Article(val title: String, val author: String, val uid: String, val avatar: String, val publishedAt: String, val metadata: String, val cover: String, val blocks: List<ArticleBlock>)
 fun parseArticle(html: String): Article {
     val doc = Jsoup.parse(html, "https://weibo.com/")
@@ -51,21 +51,25 @@ fun parseArticle(html: String): Article {
     val blocks = mutableListOf<ArticleBlock>()
     fun clean(text: String) = text.replace(Regex("[\u200B\u200C\u200D\uFEFF]"), "").lines().map { it.replace(Regex("\\s+"), " ").trim() }.filter(String::isNotEmpty).joinToString("\n")
     fun url(raw: String): String = secureImage(if (raw.trim().startsWith('/') && !raw.trim().startsWith("//")) "https://weibo.com${raw.trim()}" else raw.trim())
-    fun imageUrl(element: Element?): String {
+    fun imageUrl(element: Element?, preferOriginal: Boolean = false): String {
         if (element == null) return ""
+        if (preferOriginal) url(element.attr("data-original")).takeIf(String::isNotBlank)?.let { return it }
         val candidates = element.attr("srcset").split(',').mapNotNull { item ->
             val parts = item.trim().split(Regex("\\s+"))
             val address = url(parts.first())
             if (address.isBlank()) null else address to (Regex("(\\d+)w").find(parts.getOrElse(1) { "" })?.groupValues?.get(1)?.toIntOrNull() ?: 0)
         }
-        if (candidates.isNotEmpty()) return (candidates.filter { it.second in 1..1024 }.ifEmpty { candidates }.maxBy { it.second }).first
+        if (candidates.isNotEmpty()) {
+            val options = if (preferOriginal) candidates else candidates.filter { it.second in 1..1024 }.ifEmpty { candidates }
+            return options.maxBy { it.second }.first
+        }
         return listOf("data-original", "data-src", "data-lazy-src", "src").firstNotNullOfOrNull { url(element.attr(it)).takeIf(String::isNotBlank) }.orEmpty()
     }
     fun image(element: Element, caption: String = "") {
         val url = imageUrl(element)
         if (url.isBlank()) return
         val ratio = element.attr("aspect").toFloatOrNull()?.takeIf { it.isFinite() && it > .15f && it < 8f } ?: 1.5f
-        if (blocks.size < 5000) blocks += ArticleBlock(image = url, ratio = ratio, caption = caption)
+        if (blocks.size < 5000) blocks += ArticleBlock(image = url, ratio = ratio, caption = caption, original = imageUrl(element, preferOriginal = true))
     }
     fun inlines(element: Element): List<ArticleInline> {
         val result = mutableListOf<ArticleInline>()
@@ -152,7 +156,7 @@ fun ArticleScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
                 }
             }
             article?.let { document ->
-                val media = document.blocks.filter { it.image.isNotBlank() }.map { Media(it.image) }
+                val media = document.blocks.filter { it.image.isNotBlank() }.map { Media(it.original.ifBlank { it.image }, preview = it.image) }
                 if (document.cover.isNotBlank()) item { ArticleImage(document.cover, "文章封面", 1.78f) }
                 item { Text(document.title, Modifier.articleLineHeight(30.sp), style = MaterialTheme.typography.headlineSmall, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = reviewWeight(FontWeight.Bold)) }
                 item {

@@ -579,17 +579,17 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
         routeStack.last().topic = org.json.JSONObject(item.toString())
     }
     private var shortLinkJob: Job? = null
-    var linkedCommentPhoto by mutableStateOf<String?>(null)
+    var linkedCommentPhotos by mutableStateOf<List<Media>>(emptyList())
     fun openCommentPhoto(url: String) {
         val route = routeStack.lastOrNull() ?: return
         val generation = routeKey
         val owner = uid
         shortLinkJob?.cancel()
         shortLinkJob = viewModelScope.launch {
-            val image = try { commentPhotoImage(repository.api.raw(url, timeoutSeconds = 6, maxBytes = 64 * 1024, html = true).text) }
-                catch (_: java.io.IOException) { null }
+            val images = try { commentPhotoImages(repository.api.raw(url, timeoutSeconds = 6, maxBytes = 64 * 1024, html = true).text) }
+                catch (_: java.io.IOException) { emptyList() }
             if (routeStack.lastOrNull() !== route || routeKey != generation || uid != owner) return@launch
-            if (image == null) navigate("browser:${android.net.Uri.encode(url)}") else linkedCommentPhoto = image
+            if (images.isEmpty()) navigate("browser:${android.net.Uri.encode(url)}") else linkedCommentPhotos = images
         }
     }
     fun openShortLink(url: String, title: String) {

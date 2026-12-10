@@ -296,7 +296,9 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
                                     val cardWidth = minOf(pageWidth, pageHeight * ratio)
                                     WebCardImage(picture, "网页卡片", Modifier.width(cardWidth).aspectRatio(ratio), caption = true, onBitmap = { displayedBitmap = it })
                                 } else OriginalImage(picture, model.sessionCookie, Modifier.fillMaxSize(),
-                                    firstBitmap = firstBitmap, onBitmap = { displayedBitmap = it }, showImage = !morphing)
+                                    firstBitmap = firstBitmap, onBitmap = { displayedBitmap = it }, showImage = !morphing,
+                                    viewport = Size(width, height), transform = { scale to (pan + Offset(0f, dragY)) },
+                                    regionActive = page == pager.currentPage && !closing && !livePlaying)
                                 if (picture.live && picture.video.isNotBlank() && page == settlement.readyPage && !closing && !morphing) VideoSurface(picture, livePlaying, ::close, { save(picture.copy(live = false)) }, false)
                             }
                         }
@@ -480,8 +482,8 @@ internal fun GalleryThumbnails(media: List<Media>, pager: androidx.compose.found
 }
 
 @Composable
-fun OriginalImage(media: Media, cookie: String, modifier: Modifier, firstBitmap: Bitmap? = null, onBitmap: ((Bitmap) -> Unit)? = null,
-    showImage: Boolean = true) {
+private fun OriginalImage(media: Media, cookie: String, modifier: Modifier, firstBitmap: Bitmap?, onBitmap: (Bitmap) -> Unit,
+    showImage: Boolean, viewport: Size, transform: () -> Pair<Float, Offset>, regionActive: Boolean) {
     if (media.artwork > 0) { LandscapeArt(media.artwork, modifier); return }
     val context = LocalContext.current
     if (media.gif || media.url.substringBefore('?').endsWith(".gif", true)) {
@@ -489,34 +491,54 @@ fun OriginalImage(media: Media, cookie: String, modifier: Modifier, firstBitmap:
             contentScale = androidx.compose.ui.layout.ContentScale.Fit, loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color.White) } })
         return
     }
-    var bitmap by remember(media.url, cookie) { mutableStateOf<Bitmap?>(MediaFiles.bitmaps.get(MediaFiles.cacheKey(media.url, cookie))) }
+    val preferred = remember(media.url) { galleryOriginalUrl(media.url) }
+    var bitmap by remember(media.url, cookie) {
+        val cached = MediaFiles.bitmaps.get(MediaFiles.cacheKey(preferred, cookie))
+            ?: MediaFiles.bitmaps.get(MediaFiles.cacheKey(media.url, cookie))
+        mutableStateOf(cached)
+    }
+    var original by remember(media.url, cookie) { mutableStateOf<java.io.File?>(null) }
     var animation by remember(media.url, cookie) { mutableStateOf<java.io.File?>(null) }
-    var error by remember(media.url) { mutableStateOf<String?>(null) }
-    var attempt by remember(media.url) { mutableIntStateOf(0) }
-    LaunchedEffect(media.url, attempt) {
+    var error by remember(media.url, cookie) { mutableStateOf<String?>(null) }
+    var attempt by remember(media.url, cookie) { mutableIntStateOf(0) }
+    LaunchedEffect(media.url, cookie, attempt) {
         try {
-            val file = MediaFiles.fetch(context, media.url, cookie)
-            val animated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.inputStream().use { it.read() == 0x47 && it.read() == 0x49 && it.read() == 0x46 } }
-            if (animated) animation = file else bitmap = MediaFiles.decode(context, media, cookie)
+            val source = MediaFiles.fetchGalleryImage(context, media, cookie)
+            val file = source.file
+            val animated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                file.inputStream().use { it.read() == 0x47 && it.read() == 0x49 && it.read() == 0x46 }
+            }
+            if (animated) animation = file else {
+                val decoded = MediaFiles.decode(source, cookie)
+                bitmap = decoded
+                original = file
+                MediaFiles.hdr[media.url] = Build.VERSION.SDK_INT >= 34 && decoded.hasGainmap()
+            }
             error = null
         }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = e.message }
+        catch (e: Exception) { error = e.message ?: "图片加载失败" }
         catch (_: OutOfMemoryError) { error = "图片解码内存不足，请重试" }
     }
     val displayed = bitmap ?: firstBitmap?.takeUnless(Bitmap::isRecycled)
-    SideEffect { displayed?.let { onBitmap?.invoke(it) } }
+    SideEffect { displayed?.let(onBitmap) }
     // Keep loading during the flight without mounting a native view beneath its pixels.
     if (!showImage) return
     Box(modifier, contentAlignment = Alignment.Center) {
         if (animation != null) coil.compose.AsyncImage(animation, "动画图片", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-        else if (displayed != null) AndroidView(factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { it.setImageBitmap(displayed) }, modifier = Modifier.fillMaxSize(), onRelease = { it.setImageDrawable(null) })
-        else {
-            val preview = media.galleryPreviewUrl().takeIf { it.isNotBlank() && it != media.url }
+        else if (displayed != null) {
+            AndroidView(factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { it.setImageBitmap(displayed) },
+                modifier = Modifier.fillMaxSize(), onRelease = { it.setImageDrawable(null) })
+            val file = original
+            if (file != null && regionActive) GalleryOriginalRegion(file, displayed, viewport, transform)
+        } else {
+            val preview = media.galleryPreviewUrl().takeIf { it.isNotBlank() && it != preferred }
             if (preview != null) MediaImage(media.copy(url = preview), "图片预览", Modifier.fillMaxSize(), fit = true, overlay = true, onBitmap = onBitmap)
-            if (error == null) {
-                if (preview == null) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White)
-            } else TextButton(onClick = hapticClick { error = null; attempt++ }) { Text("图片加载失败，点击重试", color = Color.White) }
+            if (error == null && preview == null) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White)
+        }
+        if (error != null) TextButton(onClick = hapticClick { error = null; attempt++ }) {
+            Text("原图加载失败，点击重试", color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = .65f),
+                RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp))
         }
     }
 }
