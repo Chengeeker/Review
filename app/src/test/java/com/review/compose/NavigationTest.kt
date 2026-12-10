@@ -1864,7 +1864,8 @@ class NavigationTest {
         field.set(model.repository.api, client)
         val density = compose.activity.resources.displayMetrics.density
         val verticalList = hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
-        fun tabBounds(label: String) = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val tabRole = SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)
+        fun tabBounds(label: String) = compose.onNode(hasText(label) and tabRole).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         fun checkEdges(label: String, background: Int) {
             val box = tabBounds(label)
             val bitmap = captureBitmap()
