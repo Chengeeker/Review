@@ -4,13 +4,16 @@ import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -21,10 +24,12 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -116,22 +121,39 @@ internal fun LazyListScope.pageTabsPlaceholder() {
 }
 
 @Composable
-internal fun StickyPageTabs(
-    state: LazyListState,
+internal fun rememberPageTabsOffset(state: LazyListState, refresh: PullToRefreshState): State<Int?> {
+    val pullHeight = with(LocalDensity.current) { ReviewRefreshHeight.toPx() }
+    return remember(state, refresh, pullHeight) {
+        derivedStateOf { state.pageTabsOffset()?.plus((refresh.distanceFraction * pullHeight).toInt()) }
+    }
+}
+
+@Composable
+internal fun PageHeaderWithTabs(
     top: Dp,
-    tabs: @Composable () -> Unit,
-    content: @Composable (Modifier) -> Unit,
+    tabsOffset: State<Int?>? = null,
+    showBorder: Boolean = false,
+    tabs: @Composable () -> Unit = {},
+    header: @Composable () -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val color = MaterialTheme.colorScheme.background
     val layer = rememberGraphicsLayer()
     val backdrop = remember(layer) { ReviewBackdrop(layer) }
-    val visible by remember(state) { derivedStateOf { state.pageTabsOffset() != null } }
-    val pinned by remember(state) { derivedStateOf { state.pageTabsOffset() == 0 } }
-    Box(Modifier.fillMaxSize()) {
-        content(Modifier.fillMaxSize().recordBackdrop(backdrop).background(color))
-        if (visible) CompositionLocalProvider(LocalBackdrop provides backdrop) {
-            val surface = if (pinned) Modifier.reviewPageHeader(showBorder = false) else Modifier.background(color)
-            Box(Modifier.offset { IntOffset(0, top.roundToPx() + (state.pageTabsOffset() ?: 0)) }.then(surface)) { tabs() }
+    val pinned by remember(tabsOffset) { derivedStateOf { tabsOffset?.value == 0 } }
+    val tabsInline by remember(tabsOffset) { derivedStateOf { (tabsOffset?.value ?: 0) > 0 } }
+    CompositionLocalProvider(LocalBackdrop provides backdrop) {
+        Box(Modifier.fillMaxSize().clipToBounds()) {
+            Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(color)) { content() }
+            if (tabsInline) {
+                Box(Modifier.offset { IntOffset(0, top.roundToPx() + (tabsOffset?.value ?: 0)) }.background(color)) {
+                    tabs()
+                }
+            }
+            Column(Modifier.fillMaxWidth().reviewPageHeader(showBorder = showBorder)) {
+                header()
+                if (pinned) tabs()
+            }
         }
     }
 }

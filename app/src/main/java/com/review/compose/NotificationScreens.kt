@@ -53,7 +53,7 @@ fun NotificationList(kind: String, gallery: (List<Media>, Int) -> Unit) {
     val pager = rememberPagerState { modes.size }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
-        if (modes.size > 1) PrimaryTabRow(pager.currentPage, containerColor = Color.Transparent) {
+        if (modes.size > 1) PrimaryTabRow(pager.currentPage, containerColor = Color.Transparent, divider = {}) {
             listOf("@我的微博", "@我的评论").forEachIndexed { index, title ->
                 Tab(pager.currentPage == index, hapticClick { scope.launch { pager.animateScrollToPage(index) } },
                     Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant, text = { Text(title, fontSize = 14.5.sp, fontWeight = reviewWeight(FontWeight.Bold)) })

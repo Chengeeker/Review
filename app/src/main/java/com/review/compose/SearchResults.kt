@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -118,10 +117,7 @@ fun SearchResultsScreen(initial: String, gallery: (List<Media>, Int) -> Unit) {
     val end by remember { derivedStateOf { val layout = state.layoutInfo; layout.visibleItemsInfo.lastOrNull()?.index?.let { it >= layout.totalItemsCount - 4 } ?: false } }
     LaunchedEffect(end, tab, posts.size, users.size) { if (end && error == null && !usersFailed && ((tab == "用户" && users.isNotEmpty()) || (tab != "用户" && tab != "超话" && posts.isNotEmpty()))) fetch() }
     val refreshState = rememberPullToRefreshState()
-    val pullHeight = with(LocalDensity.current) { ReviewRefreshHeight.toPx() }
-    val filtersOffset = remember(state, refreshState, pullHeight) {
-        derivedStateOf { state.pageTabsOffset()?.plus((refreshState.distanceFraction * pullHeight).toInt()) }
-    }
+    val filtersOffset = rememberPageTabsOffset(state, refreshState)
     val filterScroll = rememberScrollState()
     SearchPage(query, { query = it }, {
         if (query.text.isNotBlank()) { submitted = query.text.trim(); model.rememberSearch(submitted); revision++ }

@@ -138,6 +138,21 @@ fun TopicScreen(requestedId: String, gallery: (List<Media>, Int) -> Unit, route:
     val title = header.optString("title").ifBlank { header.optString("nick") }
     val description = plainText(header.optString("description").ifBlank { header.optString("desc") })
     val avatar = secureImage(header.optString("image").ifBlank { header.optString("portrait").ifBlank { header.optString("avatar").ifBlank { header.optString("pic") } } })
+    val top = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
+    val topBar: @Composable () -> Unit = {
+        TopAppBar(
+            title = { Text(title.ifBlank { "超话" }, Modifier.padding(start = 16.dp), fontSize = 17.sp, fontWeight = reviewWeight(FontWeight.Bold)) },
+            navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+            actions = {
+                IconButton(onClick = hapticClick {
+                    if (topicPageId(id) != null) model.navigate("topicSearch:$id:${android.net.Uri.encode(title)}")
+                    else model.notice = "超话信息加载中，请稍后重试"
+                }) { Icon(Icons.Outlined.Search, "搜索本超话") }
+                IconButton(onClick = hapticClick { model.notice = "超话：$title" }) { Icon(Icons.Outlined.Share, "分享超话") }
+            },
+            expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+        )
+    }
     var followed by remember(id) { mutableStateOf(false) }
     var checked by remember(id) { mutableStateOf(false) }
     var channels by remember(id) { mutableStateOf(listOf("热门" to "${id}_-_recommend", "最新" to "${id}_-_feed", "精华" to "${id}_-_soul")) }
@@ -166,10 +181,12 @@ fun TopicScreen(requestedId: String, gallery: (List<Media>, Int) -> Unit, route:
         } catch (e: CancellationException) { throw e } catch (e: Exception) { headerError = e.message }
     }
     if (resolving) {
-        Box(Modifier.fillMaxSize().padding(top = LocalContentTop.current), contentAlignment = Alignment.Center) {
-            val failure = headerError
-            if (failure != null || model.demo) ErrorNotice(failure ?: "预览模式暂无法查询超话") { resolveRetry++ }
-            else CircularProgressIndicator()
+        PageHeaderWithTabs(top, header = topBar) {
+            Box(Modifier.fillMaxSize().padding(top = top), contentAlignment = Alignment.Center) {
+                val failure = headerError
+                if (failure != null || model.demo) ErrorNotice(failure ?: "预览模式暂无法查询超话") { resolveRetry++ }
+                else CircularProgressIndicator()
+            }
         }
         return
     }
@@ -230,7 +247,8 @@ fun TopicScreen(requestedId: String, gallery: (List<Media>, Int) -> Unit, route:
             }
             }
         }
-    }, retained = feeds.getOrPut(channel) { PagedContentState() }, stickyTabs = {
+    }, retained = feeds.getOrPut(channel) { PagedContentState() },
+        contentPadding = PaddingValues(top = top, bottom = 24.dp), stickyTopBar = topBar, stickyTabs = {
         PrimaryScrollableTabRow(channels.indexOfFirst { it.second == channel }.coerceAtLeast(0), minTabWidth = 0.dp,
             edgePadding = 0.dp, containerColor = Color.Transparent, divider = {}) {
             channels.forEach { (label, flow) ->
@@ -240,7 +258,7 @@ fun TopicScreen(requestedId: String, gallery: (List<Media>, Int) -> Unit, route:
             }
         }
     }, empty = {
-        Column(Modifier.fillMaxWidth().height((available - headerHeight - PageTabsHeight).coerceAtLeast(160.dp)), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().height((available - top - headerHeight - PageTabsHeight).coerceAtLeast(160.dp)), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.Feed, null, Modifier.size(48.dp), tint = colors.onSurfaceVariant.copy(alpha = .5f))
             Spacer(Modifier.height(12.dp)); Text("暂无【${channels.firstOrNull { it.second == channel }?.first.orEmpty()}】相关动态", color = colors.onSurfaceVariant)
         }

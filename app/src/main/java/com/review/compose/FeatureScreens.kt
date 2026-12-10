@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,7 +61,8 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     loading: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null, showLoadMore: Boolean = true, loadOnScrollOnly: Boolean = false,
     contentPadding: PaddingValues? = null, allowEmptyContinuation: Boolean = false,
     reloadKey: Any? = null, endOfList: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null,
-    stickyTabs: (@Composable () -> Unit)? = null, row: @Composable (T) -> Unit) {
+    stickyTabs: (@Composable () -> Unit)? = null, stickyTopBar: @Composable () -> Unit = {},
+    row: @Composable (T) -> Unit) {
     val scope = rememberCoroutineScope()
     val data = retained ?: remember(identity) { PagedContentState<T>() }
     val model = LocalReview.current
@@ -125,10 +127,13 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
                 rows.isNotEmpty() && !busy && more && error == null }
         }.filterNotNull().collect { loadNext() }
     }
-    ReviewRefresh(data.refreshing.value && rows.isNotEmpty(), onRefresh = { scope.launch { fetch(true, fromPull = true) } }, failed = error != null) {
-        val padding = contentPadding ?: PaddingValues(top = LocalContentTop.current, bottom = 24.dp)
-        val list: @Composable (Modifier) -> Unit = { modifier ->
-            LazyColumn(modifier, state, contentPadding = padding) {
+    val padding = contentPadding ?: PaddingValues(top = LocalContentTop.current, bottom = 24.dp)
+    val refresh = rememberPullToRefreshState()
+    val top = if (stickyTabs == null) LocalContentTop.current else padding.calculateTopPadding()
+    val list: @Composable () -> Unit = {
+        ReviewRefresh(data.refreshing.value && rows.isNotEmpty(),
+            onRefresh = { scope.launch { fetch(true, fromPull = true) } }, failed = error != null, topInset = top, state = refresh) {
+            LazyColumn(Modifier.fillMaxSize(), state, contentPadding = padding) {
                 header()
                 if (stickyTabs != null) pageTabsPlaceholder()
                 if (body == null) items(rows, key = itemKey) { row(it) } else body(rows)
@@ -139,9 +144,9 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
                 if (endOfList != null && !more && !busy && error == null && rows.isNotEmpty()) item(content = endOfList)
             }
         }
-        if (stickyTabs == null) list(Modifier.fillMaxSize())
-        else StickyPageTabs(state, padding.calculateTopPadding(), stickyTabs, list)
     }
+    if (stickyTabs == null) list()
+    else PageHeaderWithTabs(top, rememberPageTabsOffset(state, refresh), tabs = stickyTabs, header = stickyTopBar, content = list)
 }
 
 @Composable
@@ -167,7 +172,7 @@ fun RelationsScreen(id: String, initiallyFans: Boolean) {
     val topics = remember(id, model.uid) { PagedContentState<FollowedTopic>() }
     DisposableEffect(states, topics) { onDispose { (states + listOf(topics)).forEach { it.stopObservingPosts?.invoke() } } }
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(pager.currentPage, containerColor = Color.Transparent) {
+        PrimaryTabRow(pager.currentPage, containerColor = Color.Transparent, divider = {}) {
             labels.forEachIndexed { i, title -> Tab(pager.currentPage == i, hapticClick { scope.launch { pager.animateScrollToPage(i) } }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant, text = { Text(title,
                 fontSize = if (pager.currentPage == i) 15.sp else 14.5.sp, fontWeight = reviewWeight(if (pager.currentPage == i) FontWeight.Bold else FontWeight.Normal)) }) }
         }
@@ -204,7 +209,7 @@ fun FavoritesScreen(gallery: (List<Media>, Int) -> Unit) {
     val states = remember(model.uid) { List(2) { PagedContentState<Post>() } }
     DisposableEffect(states) { onDispose { states.forEach { it.stopObservingPosts?.invoke() } } }
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(pager.currentPage, containerColor = Color.Transparent) { listOf("我的赞", "我的收藏").forEachIndexed { i, title -> Tab(pager.currentPage == i, hapticClick { scope.launch { pager.animateScrollToPage(i) } }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        PrimaryTabRow(pager.currentPage, containerColor = Color.Transparent, divider = {}) { listOf("我的赞", "我的收藏").forEachIndexed { i, title -> Tab(pager.currentPage == i, hapticClick { scope.launch { pager.animateScrollToPage(i) } }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             text = { Text(title, fontSize = 15.sp, fontWeight = reviewWeight(FontWeight.Bold)) }) } }
         if (model.uid.isBlank() && !model.demo) {
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {

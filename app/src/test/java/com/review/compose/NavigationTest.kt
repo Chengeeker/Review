@@ -1834,6 +1834,89 @@ class NavigationTest {
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("群二维码").assertIsDisplayed()
     }
+    @Test fun stickyTopicTabsAndTrendsKeepContinuousDarkSurfaces() {
+        ready()
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
+        val topics = org.json.JSONArray()
+        val trends = org.json.JSONArray()
+        repeat(24) { index ->
+            topics.put(org.json.JSONObject().put("id", "1000$index").put("text_raw", "专题测试正文 $index")
+                .put("user", org.json.JSONObject().put("id", "42").put("screen_name", "测试用户")))
+            trends.put(org.json.JSONObject().put("word", "热搜测试正文 $index"))
+        }
+        val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val payload = when (request.url.encodedPath) {
+                "/ajax_proxy/chaohua/page" -> """{"ok":1,"statuses":$topics}"""
+                "/ajax/side/hotSearch" -> """{"ok":1,"data":{"realtime":$trends}}"""
+                else -> """{"ok":1,"data":{}}"""
+            }
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
+                .body(payload.toResponseBody()).build()
+        }.build()
+        val field = ApiClient::class.java.getDeclaredField("client").apply { isAccessible = true }
+        val previous = field.get(model.repository.api)
+        field.set(model.repository.api, client)
+        val density = compose.activity.resources.displayMetrics.density
+        fun tabBounds(label: String) = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        fun checkEdges(label: String, background: Int) {
+            val box = tabBounds(label)
+            val bitmap = captureBitmap()
+            try {
+                for (y in listOf(box.top.toInt() + 1, box.bottom.toInt() - 1)) {
+                    for (x in listOf(0, bitmap.width - 1)) {
+                        val actual = bitmap.getPixel(x, y)
+                        assertTrue("$label ($x,$y): ${actual.toUInt().toString(16)} vs ${background.toUInt().toString(16)}",
+                            listOf(android.graphics.Color::red, android.graphics.Color::green, android.graphics.Color::blue)
+                                .all { kotlin.math.abs(it(actual) - it(background)) <= 7 })
+                    }
+                }
+            } finally { bitmap.recycle() }
+        }
+        fun checkModes(run: (Int) -> Unit) {
+            for (pureBlack in listOf(false, true)) for (liquid in listOf(true, false)) {
+                compose.runOnIdle {
+                    model.setOption("pureBlack", pureBlack)
+                    model.setOption("liquidGlass", liquid)
+                }
+                run(if (pureBlack) android.graphics.Color.BLACK else android.graphics.Color.rgb(27, 28, 32))
+            }
+        }
+        try {
+            compose.runOnIdle {
+                model.changeMode(false)
+                model.updateTheme(2)
+                model.setOption("translucentNavigationGlass", true)
+                model.openTopic(org.json.JSONObject().put("page_id", "100808" + "a".repeat(32)).put("title", "吸顶测试"))
+            }
+            compose.waitUntil(15000) { compose.onNodeWithText("专题测试正文 0").isDisplayed() }
+            val topicList = compose.onNode(hasScrollToIndexAction())
+            checkModes { background ->
+                val before = tabBounds("热门").top
+                checkEdges("热门", background)
+                topicList.performScrollToIndex(1)
+                val pinned = tabBounds("热门").top
+                val barBottom = compose.onNodeWithContentDescription("返回").fetchSemanticsNode().boundsInRoot.center.y + 28 * density
+                assertTrue(before - pinned > 40 * density)
+                assertEquals(barBottom, pinned, 2f)
+                checkEdges("热门", background)
+                topicList.performScrollToIndex(0)
+                assertEquals(before, tabBounds("热门").top, 2f)
+            }
+            compose.runOnIdle { model.back(); model.navigate("trends") }
+            compose.waitUntil(15000) { compose.onNodeWithText("热搜测试正文 0").isDisplayed() }
+            val trendsList = compose.onNode(hasScrollToIndexAction())
+            checkModes { background ->
+                val top = tabBounds("文娱").top
+                checkEdges("文娱", background)
+                trendsList.performScrollToIndex(4)
+                assertEquals(top, tabBounds("文娱").top, 2f)
+                checkEdges("文娱", background)
+                trendsList.performScrollToIndex(0)
+            }
+        } finally { field.set(model.repository.api, previous) }
+    }
+
     @Test
     fun topicHeaderAndScopedSearchKeepTheOriginalNavigation() {
         ready()

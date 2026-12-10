@@ -18,19 +18,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -68,35 +65,24 @@ fun ReviewModel.openSearchResults(value: String) {
 internal fun SearchPage(query: TextFieldValue, edit: (TextFieldValue) -> Unit, search: () -> Unit, showBorder: Boolean = true,
     tabsOffset: State<Int?>? = null, tabs: @Composable () -> Unit = {}, content: @Composable (androidx.compose.ui.unit.Dp) -> Unit) {
     val model = LocalReview.current; val colors = MaterialTheme.colorScheme
-    val layer = rememberGraphicsLayer(); val backdrop = remember(layer) { ReviewBackdrop(layer) }
     val focus = LocalFocusManager.current
     val submit = { focus.clearFocus(); search() }
     val top = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
-    val pinned by remember(tabsOffset) { derivedStateOf { tabsOffset?.value == 0 } }
-    val tabsInline by remember(tabsOffset) { derivedStateOf { (tabsOffset?.value ?: 0) > 0 } }
-    CompositionLocalProvider(LocalBackdrop provides backdrop) {
-        Box(Modifier.fillMaxSize().clipToBounds()) {
-            Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background)) { content(top) }
-            if (tabsInline) Box(Modifier.offset { IntOffset(0, top.roundToPx() + (tabsOffset?.value ?: 0)) }
-                .background(colors.background)) { tabs() }
-            Column(Modifier.fillMaxWidth().reviewPageHeader(showBorder = showBorder)) {
-                TopAppBar(title = {
-                    BasicTextField(query, edit, Modifier.fillMaxWidth().height(40.dp).background(colors.onSurface.copy(alpha = .07f).compositeOver(colors.background), RoundedCornerShape(20.dp)), singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 18.125.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }), decorationBox = { inner ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.width(38.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
-                                Box(Modifier.weight(1f)) { if (query.text.isEmpty()) Text("搜索微博、话题、用户...", fontSize = 14.sp, color = colors.onSurfaceVariant.copy(alpha = .6f)); inner() }
-                                if (query.text.isNotEmpty()) IconButton(onClick = hapticClick { edit(TextFieldValue()) }, modifier = Modifier.width(36.dp)) { Icon(Icons.Outlined.Close, "清空", Modifier.size(18.dp)) }
-                            }
-                        })
-                }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
-                    actions = { Text("搜索", Modifier.padding(start = 4.dp, end = 12.dp).reviewClickable(onClick = submit).padding(horizontal = 10.dp, vertical = 8.dp), color = colors.primary, fontSize = 15.sp, fontWeight = reviewWeight(FontWeight.Bold)) },
-                    expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
-                if (pinned) tabs()
-            }
-        }
-    }
+    PageHeaderWithTabs(top, tabsOffset, showBorder, tabs, header = {
+        TopAppBar(title = {
+            BasicTextField(query, edit, Modifier.fillMaxWidth().height(40.dp).background(colors.onSurface.copy(alpha = .07f).compositeOver(colors.background), RoundedCornerShape(20.dp)), singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 18.125.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }), decorationBox = { inner ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(38.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
+                        Box(Modifier.weight(1f)) { if (query.text.isEmpty()) Text("搜索微博、话题、用户...", fontSize = 14.sp, color = colors.onSurfaceVariant.copy(alpha = .6f)); inner() }
+                        if (query.text.isNotEmpty()) IconButton(onClick = hapticClick { edit(TextFieldValue()) }, modifier = Modifier.width(36.dp)) { Icon(Icons.Outlined.Close, "清空", Modifier.size(18.dp)) }
+                    }
+                })
+        }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+            actions = { Text("搜索", Modifier.padding(start = 4.dp, end = 12.dp).reviewClickable(onClick = submit).padding(horizontal = 10.dp, vertical = 8.dp), color = colors.primary, fontSize = 15.sp, fontWeight = reviewWeight(FontWeight.Bold)) },
+            expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
+    }) { content(top) }
 }
 
 @Composable

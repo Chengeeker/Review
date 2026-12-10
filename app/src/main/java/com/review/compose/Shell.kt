@@ -128,9 +128,9 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     val root = kind == "root"
                     val feedReading = root && model.tab == 0
                     val bars = rememberReadingBars(route.key, model.bool("feedImmersion", false) && (feedReading && !groupsOpen || kind in setOf("detail", "article")))
-                    val hasTabsBelow = kind in setOf("favorites", "relations", "topic") || route.name == "notificationsList:mentions"
+                    val hasTabsBelow = kind in setOf("favorites", "relations") || route.name == "notificationsList:mentions"
                     val ownsTopBar = kind in setOf("account", "webLogin", "draft", "edit", "groups", "search", "searchResults",
-                        "trends", "topics", "video", "browser", "profileSearch", "topicSearch")
+                        "trends", "topics", "topic", "video", "browser", "profileSearch", "topicSearch")
                     val behindShellBar = kind in setOf("detail", "article", "profile", "history", "messages", "groupPosts", "groupInfo",
                         "theme", "storage", "refreshRate", "icons", "notifications", "backup")
                     // The platform WebView draws its own RenderNodes. Do not replay them as a Compose backdrop.
@@ -146,7 +146,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     Box(Modifier.readingSlide(bars, top = true).reviewPageHeader(showBorder = !hasTabsBelow)) {
                     if (root) {
                         if (model.tab == 0) FeedTopBar({ groupsOpen = false; scope.launch { drawer.open() } }, groupsOpen, { groupsOpen = !groupsOpen; if (model.groups.isEmpty()) model.loadGroups() })
-                    } else TopAppBar(title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else if (route.name.startsWith("topic:")) route.topic?.optString("title")?.ifBlank { route.topic?.optString("nick").orEmpty() }.orEmpty().ifBlank { "超话" } else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = if (route.name.startsWith("topic:")) 17.sp else 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
+                    } else TopAppBar(title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
                         navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, expandedHeight = 56.dp,
                         actions = { if (route.name == "style") TextButton(onClick = hapticClick(model::back)) { Text("确定") }
                             if (route.name == "detail") { IconButton(onClick = hapticClick { model.actionPost = route.post }) { Icon(Icons.Rounded.MoreHoriz, "更多操作") }; Spacer(Modifier.width(4.dp)) }
@@ -155,15 +155,6 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                             if (route.name.startsWith("chat:")) {
                                 val parts = route.name.split(':'); val group = parts.getOrNull(2) == "true"
                                 IconButton(onClick = hapticClick { if (group) { model.navigate("groupInfo:${parts[1]}"); model.routeStack.last().contact = route.contact; model.routeStack.last().group = route.group } else model.openProfile(User(parts[1], route.contact?.name.orEmpty(), route.contact?.avatar.orEmpty())) }) { Icon(if (group) Icons.Outlined.MoreHoriz else Icons.Outlined.PersonOutline, if (group) "群信息" else "用户主页") }
-                            }
-                            if (route.name.startsWith("topic:")) {
-                                val topicTitle = route.topic?.optString("title")?.ifBlank { route.topic?.optString("nick").orEmpty() }.orEmpty()
-                                IconButton(onClick = hapticClick {
-                                    val id = route.topic?.let(::topicId)?.takeIf(String::isNotBlank) ?: route.name.substringAfter(':')
-                                    if (Regex("100808[0-9a-f]{32}", RegexOption.IGNORE_CASE).matches(id)) model.navigate("topicSearch:$id:${android.net.Uri.encode(topicTitle)}")
-                                    else model.notice = "超话信息加载中，请稍后重试"
-                                }) { Icon(Icons.Outlined.Search, "搜索本超话") }
-                                IconButton(onClick = hapticClick { model.notice = "超话：$topicTitle" }) { Icon(Icons.Outlined.Share, "分享超话") }
                             }
                             if (route.name.startsWith("profile:")) {
                             IconButton(onClick = hapticClick { model.navigate("profileSearch:${route.profile?.id ?: route.name.substringAfter(':')}"); model.routeStack.last().profile = route.profile }) { Icon(Icons.Outlined.Search, "搜索微博") }

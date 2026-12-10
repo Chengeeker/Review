@@ -149,7 +149,7 @@ fun GroupsScreen() {
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().reviewPageHeader()) {
+        Column(Modifier.fillMaxWidth().reviewPageHeader(showBorder = false)) {
         TopAppBar(title = { Text("分组管理", Modifier.padding(start = 16.dp), fontSize = 18.sp) }, navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, actions = {
             if (tab == 0) TextButton(onClick = hapticClick { create = true }) { Text("新建", fontWeight = reviewWeight(FontWeight.Bold)) }
             TextButton(onClick = hapticClick {
