@@ -28,6 +28,12 @@ jobs:
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GallerySettlementTest' --tests '*GalleryOriginalRegionTest' --tests '*ContentTest.galleryOriginal*' --tests '*ContentTest.commentPhotoPagesAndMediaUseTrustedHighResolutionSources' --tests '*NavigationTest.trends*' --tests '*NavigationTest.ownToolbarsReserveTheStatusInsetOnce' --tests '*NavigationTest.searchInputResultsAndHistoryRemainSeparatePages' --tests '*NavigationTest.searchResultsShowCardsAboveTabsWhenFirstPageArrives' --tests '*NavigationTest.profileSearchKeepsOriginalInitialEmptyCountAndClearStates' --tests '*NavigationTest.topicHeaderAndScopedSearchKeepTheOriginalNavigation' --tests '*NavigationTest.stickyAndFixedFiltersKeepContinuousDarkSurfaces' --tests '*VisualBehaviorTest.allPalettesKeepReadableTextOnDarkAndPureBlackSurfaces'
+      - name: Show failed test details
+        if: failure()
+        run: |
+          for report in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+            if [ -f "$report" ]; then sed -n '/<failure /,/<\/failure>/p' "$report"; fi
+          done
       - name: Verify and stage the ARM64 APK
         run: |
           apk=app/build/outputs/apk/release/app-release-unsigned.apk

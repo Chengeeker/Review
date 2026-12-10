@@ -1895,7 +1895,7 @@ class NavigationTest {
                 model.openTopic(org.json.JSONObject().put("page_id", "100808" + "a".repeat(32)).put("title", "吸顶测试"))
             }
             compose.waitUntil(15000) { compose.onNodeWithText("专题测试正文 0").isDisplayed() }
-            val topicList = compose.onNode(hasScrollToIndexAction())
+            val topicList = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("专题测试正文", substring = true)))
             checkModes { background ->
                 val before = tabBounds("热门").top
                 checkEdges("热门", background)
@@ -1910,7 +1910,7 @@ class NavigationTest {
             }
             compose.runOnIdle { model.back(); model.navigate("trends") }
             compose.waitUntil(15000) { compose.onNodeWithText("热搜测试正文 0").isDisplayed() }
-            val trendsList = compose.onNode(hasScrollToIndexAction())
+            val trendsList = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("热搜测试正文", substring = true)))
             checkModes { background ->
                 val top = tabBounds("文娱").top
                 checkEdges("文娱", background)
@@ -1921,7 +1921,7 @@ class NavigationTest {
             }
             compose.runOnIdle { model.back(); model.navigate("searchResults:吸顶") }
             compose.waitUntil(15000) { compose.onNodeWithText("专题测试正文 0").isDisplayed() }
-            val searchList = compose.onNode(hasScrollToIndexAction())
+            val searchList = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("专题测试正文", substring = true)))
             checkModes { background ->
                 val before = tabBounds("综合").top
                 checkEdges("综合", background)
