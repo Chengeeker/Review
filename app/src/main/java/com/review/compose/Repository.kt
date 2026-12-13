@@ -341,8 +341,7 @@ class Repository(
         var result = withContext(Dispatchers.Default) { parsePost(body.optJSONObject("data") ?: body) }
         if (post.uid == result.uid && post.avatar.isNotEmpty()) result = result.copy(avatar = post.avatar)
         if (post.data.has("title")) result = result.copy(raw = JSONObject(result.raw).put("title", post.data.get("title")).toString())
-        val images = mergeStatusMedia(post.images, result.images)
-        result = result.copy(images = images, text = result.text.ifBlank { post.text }.withoutWebCardLinks(images))
+        result = result.withDetailMedia(post)
         val detail = hydrateText(cookie, hydrateCards(cookie, result))
         val sourceFull = post.availableFullText()
         val complete = if (detail.id == post.id && detail.longText && sourceFull.length > detail.text.length && detail.availableFullText().isBlank())

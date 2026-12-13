@@ -3,9 +3,12 @@ package com.review.compose
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.border
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -14,6 +17,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import com.kyant.backdrop.Backdrop as KyantBackdrop
@@ -32,6 +36,7 @@ internal class NavigationBackdrop(
     val source: GraphicsLayer,
     val origin: () -> Offset,
     val color: Color,
+    val crossWindow: Boolean = false,
 ) : KyantBackdrop {
     override val isCoordinatesDependent = true
 
@@ -40,12 +45,44 @@ internal class NavigationBackdrop(
         coordinates: LayoutCoordinates?,
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
     ) {
-        val origin = coordinates?.takeIf { it.isAttached }?.positionInRoot() ?: return
+        if (coordinates == null || !coordinates.isAttached) return
+        val origin = if (crossWindow) coordinates.positionOnScreen() else coordinates.positionInRoot()
+        val sourceOrigin = this@NavigationBackdrop.origin()
+        if (!origin.isSpecified || !sourceOrigin.isSpecified) return
         drawRect(color)
-        translate(this@NavigationBackdrop.origin().x - origin.x, this@NavigationBackdrop.origin().y - origin.y) {
+        translate(sourceOrigin.x - origin.x, sourceOrigin.y - origin.y) {
             drawLayer(source)
         }
     }
+}
+
+// Both ModalBottomSheet and DropdownMenu have their own window origins.
+@Composable
+internal fun menuGlass(shape: RoundedCornerShape): Modifier? {
+    val model = LocalReview.current
+    val backdrop = LocalBackdrop.current ?: return null
+    if (!model.bool("liquidGlass")) return null
+    val colors = MaterialTheme.colorScheme
+    val translucent = model.bool("translucentNavigationGlass")
+    val tint = (if (colors.surface.luminance() < .5f) Color.Black else Color.White)
+        .copy(alpha = if (translucent) .56f else .76f)
+    val radius = if (translucent) 6.dp else 2.dp
+    // Only run the legacy capture loop while the popup is attached, including its exit animation.
+    if (android.os.Build.VERSION.SDK_INT < 33) return Modifier.clip(shape).composed {
+        frostedBackdrop(tint, panel = true, blur = radius, panelAlpha = tint.alpha, crossWindow = true)
+    }
+    val scene = colors.background
+    val source = remember(backdrop, scene) { NavigationBackdrop(backdrop.layer, { backdrop.screenOrigin }, scene, crossWindow = true) }
+    return Modifier.drawBackdrop(
+        backdrop = source, shape = { shape },
+        effects = {
+            blur(radius.toPx())
+            lens(24.dp.toPx(), 24.dp.toPx())
+        },
+        highlight = { Highlight.Default.copy(alpha = .35f) },
+        shadow = null,
+        onDrawSurface = { drawRect(tint) },
+    )
 }
 
 internal fun navigationGlassTint(sceneColor: Color, dark: Boolean, translucent: Boolean): Color =

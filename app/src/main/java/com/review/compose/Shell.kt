@@ -229,13 +229,13 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                         AnimatedVisibility(route.name == "root" && groupsOpen, Modifier.padding(top = padding.calculateTopPadding()), enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) { GroupDropdown { groupsOpen = false } }
                     }
                 }
+                if (LocalPageActive.current) PostActions()
                 }
                 }
             }
             openGallery?.let { request ->
                 key(request) { Gallery(request.media, request.index, request.sources) { if (openGallery === request) openGallery = null } }
             }
-            PostActions()
             model.revisionPost?.let { post ->
                 key(post.id) { EditHistorySheet(post, openGallery == null, gallery) { model.revisionPost = null } }
             }

@@ -27,7 +27,30 @@ jobs:
       - name: Build, lint, and run focused UI tests
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-        run: bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GallerySettlementTest' --tests '*GalleryOriginalRegionTest' --tests '*ContentTest.galleryOriginal*' --tests '*ContentTest.commentPhotoPagesAndMediaUseTrustedHighResolutionSources' --tests '*NavigationTest.trends*' --tests '*NavigationTest.ownToolbarsReserveTheStatusInsetOnce' --tests '*NavigationTest.searchInputResultsAndHistoryRemainSeparatePages' --tests '*NavigationTest.searchResultsShowCardsAboveTabsWhenFirstPageArrives' --tests '*NavigationTest.profileSearchKeepsOriginalInitialEmptyCountAndClearStates' --tests '*NavigationTest.topicHeaderAndScopedSearchKeepTheOriginalNavigation' --tests '*NavigationTest.stickyAndFixedFiltersKeepContinuousDarkSurfaces' --tests '*VisualBehaviorTest.allPalettesKeepReadableTextOnDarkAndPureBlackSurfaces'
+        run: >-
+          bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest
+          --tests '*GallerySettlementTest'
+          --tests '*GalleryOriginalRegionTest'
+          --tests '*ContentTest.galleryOriginal*'
+          --tests '*ContentTest.commentPhotoPagesAndMediaUseTrustedHighResolutionSources'
+          --tests '*NavigationTest.trends*'
+          --tests '*NavigationTest.ownToolbarsReserveTheStatusInsetOnce'
+          --tests '*NavigationTest.searchInputResultsAndHistoryRemainSeparatePages'
+          --tests '*NavigationTest.searchResultsShowCardsAboveTabsWhenFirstPageArrives'
+          --tests '*NavigationTest.profileSearchKeepsOriginalInitialEmptyCountAndClearStates'
+          --tests '*NavigationTest.topicHeaderAndScopedSearchKeepTheOriginalNavigation'
+          --tests '*NavigationTest.stickyAndFixedFiltersKeepContinuousDarkSurfaces'
+          --tests '*VisualBehaviorTest.allPalettesKeepReadableTextOnDarkAndPureBlackSurfaces'
+          --tests '*NavigationTest.detailSort*'
+          --tests '*NavigationTest.detailCapsules*'
+          --tests '*NavigationTest.postMoreMenu*'
+          --tests '*NavigationTest.postCopy*'
+          --tests '*NavigationTest.postMenu*'
+          --tests '*PagingStateTest'
+          --tests '*ContentTest.detailCounts*'
+          --tests '*ContentTest.mixedPictures*'
+          --tests '*GallerySourceTest.restoredMixedGrid*'
+          --tests '*NativeAccountReadsTest.mixedDetail*'
       - name: Show failed test details
         if: failure()
         run: |

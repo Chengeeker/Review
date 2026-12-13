@@ -45,6 +45,7 @@ class PagedContentState<T> {
     val more = mutableStateOf(true)
     val busy = mutableStateOf(false)
     val refreshing = mutableStateOf(false)
+    internal var pullRequested by mutableStateOf(false)
     val error = mutableStateOf<String?>(null)
     var loaded = false
     internal var loadedReloadKey: Any? = null
@@ -59,7 +60,7 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     header: LazyListScope.() -> Unit = {}, body: (LazyListScope.(List<T>) -> Unit)? = null,
     empty: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null, retained: PagedContentState<T>? = null,
     loading: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null, showLoadMore: Boolean = true, loadOnScrollOnly: Boolean = false,
-    contentPadding: PaddingValues? = null, allowEmptyContinuation: Boolean = false,
+    contentPadding: PaddingValues? = null, allowEmptyContinuation: Boolean = false, pullEnabled: Boolean = true,
     reloadKey: Any? = null, endOfList: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null,
     stickyTabs: (@Composable () -> Unit)? = null, stickyTopBar: @Composable () -> Unit = {},
     row: @Composable (T) -> Unit) {
@@ -115,6 +116,9 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     LaunchedEffect(identity, reloadKey) {
         if (!data.loaded || data.loadedReloadKey != reloadKey) fetch(true, replaceRequest = true)
     }
+    if (data.pullRequested) LaunchedEffect(data, reloadKey) {
+        try { fetch(true, fromPull = true) } finally { data.pullRequested = false }
+    }
     val loadNext by rememberUpdatedState<suspend () -> Unit>({ fetch(false) })
     LaunchedEffect(data, identity, reloadKey, loadOnScrollOnly) {
         snapshotFlow {
@@ -131,7 +135,7 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     val refresh = rememberPullToRefreshState()
     val top = if (stickyTabs == null) LocalContentTop.current else padding.calculateTopPadding()
     val list: @Composable () -> Unit = {
-        ReviewRefresh(data.refreshing.value && rows.isNotEmpty(),
+        ReviewRefresh(pullEnabled && data.refreshing.value && rows.isNotEmpty(), enabled = pullEnabled,
             onRefresh = { scope.launch { fetch(true, fromPull = true) } }, failed = error != null, topInset = top, state = refresh) {
             LazyColumn(Modifier.fillMaxSize(), state, contentPadding = padding) {
                 header()
@@ -255,8 +259,11 @@ fun PostActions() {
         val owned = model.uid.isNotBlank() && post.uid == model.uid
         val fullText = remember(post.raw, post.text) { post.availableFullText().ifBlank { post.text } }
         val editCount = post.data.optInt("edit_count")
-        ModalBottomSheet(onDismissRequest = { model.actionPost = null }, containerColor = colors.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        val glass = menuGlass(shape)
+        ModalBottomSheet(onDismissRequest = { model.actionPost = null }, modifier = glass ?: Modifier,
+            containerColor = if (glass == null) colors.surfaceContainerLow else Color.Transparent,
+            contentColor = colors.onSurface, shape = shape) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
                 if (owned) {
                     PostActionTile(Icons.Outlined.Edit, "编辑微博") {

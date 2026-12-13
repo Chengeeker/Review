@@ -17,6 +17,7 @@ data class Post(
     val comments: Int = 0, val likes: Int = 0, val shares: Int = 0,
     val demo: Boolean = false, val longText: Boolean = false,
     val raw: String = "",
+    val completeMix: Boolean = false,
 ) {
     val data by lazy(LazyThreadSafetyMode.NONE) { runCatching { JSONObject(raw) }.getOrDefault(JSONObject()) }
     val liked get() = data.optBoolean("favorited_attitude") || data.optBoolean("liked") || data.optInt("attitudes_status") == 1
@@ -27,6 +28,7 @@ data class Post(
         put("comments", comments); put("likes", likes); put("shares", shares)
         put("demo", demo); put("longText", longText)
         put("raw", raw)
+        put("completeMix", completeMix)
         put("images", JSONArray(images.map { JSONObject().put("url", it.url).put("artwork", it.artwork).put("video", it.video).put("live", it.live)
             .put("width", it.width).put("height", it.height).put("title", it.title).put("qualities", JSONObject(it.qualities)).put("article", it.article).put("background", it.background).put("card", it.card).put("duration", it.duration).put("long", it.long).put("gif", it.gif).put("preview", it.preview).put("videoId", it.videoId).put("thumbnailAspect", it.thumbnailAspect)
             .put("cardLink", it.cardLink) }))
@@ -35,18 +37,21 @@ data class Post(
     companion object {
         fun restore(o: JSONObject): Post {
             val storedImages = o.optJSONArray("images").objects()
-            val legacy = if (storedImages.any { !it.has("thumbnailAspect") } && o.optString("raw").isNotBlank())
-                runCatching { parsePost(JSONObject(o.getString("raw"))).images.associateBy(Media::url) }.getOrDefault(emptyMap()) else emptyMap()
+            val raw = o.optString("raw")
+            val oldAspect = storedImages.any { !it.has("thumbnailAspect") }
+            val parsed = if (raw.isNotBlank() && (oldAspect || !o.has("completeMix") && "mix_media_info" in raw))
+                runCatching { parsePost(JSONObject(raw)) }.getOrNull()?.takeIf { it.id == o.optString("id") } else null
+            val legacy = if (oldAspect) parsed?.images.orEmpty().associateBy(Media::url) else emptyMap()
             return Post(
             id = o.getString("id"), author = o.getString("author"), uid = o.optString("uid"),
             avatar = o.optString("avatar"), text = o.getString("text"), time = o.optString("time"),
-            source = o.optString("source"), images = storedImages.map {
+            source = o.optString("source"), images = parsed?.takeIf { it.completeMix }?.images ?: storedImages.map {
                 val qualities = it.optJSONObject("qualities") ?: JSONObject()
                 Media(it.optString("url"), it.optInt("artwork"), it.optString("video"), it.optBoolean("live"), it.optInt("width"), it.optInt("height"), it.optString("title"), qualities.keys().asSequence().associateWith(qualities::getString), it.optString("article"), it.optString("background"), it.optBoolean("card"), it.optString("duration"), it.optBoolean("long"), it.optBoolean("gif"), it.optString("preview"), it.optString("videoId"), it.optDouble("thumbnailAspect", legacy[it.optString("url")]?.thumbnailAspect?.toDouble() ?: 0.0).toFloat().let { value -> if (value.isFinite() && value in .5f..2f) value else 0f }, it.optString("cardLink"))
             }, repost = o.optJSONObject("repost")?.let(::restore), comments = o.optInt("comments"),
             likes = o.optInt("likes"), shares = o.optInt("shares"), demo = o.optBoolean("demo"),
             longText = o.optBoolean("longText"),
-            raw = o.optString("raw"),
+            raw = raw, completeMix = parsed?.completeMix ?: o.optBoolean("completeMix"),
         )
         }
     }
@@ -69,7 +74,12 @@ fun parseTrend(o: JSONObject, index: Int, pinned: Boolean = false): Trend {
 data class Comment(val id: String, val author: String, val text: String, val avatar: String = "", val likes: Int = 0,
     val uid: String = "", val replies: Int = 0, val images: List<Media> = emptyList(), val liked: Boolean = false,
     val children: List<Comment> = emptyList(), val replyCountKnown: Boolean = false, val time: String = "", val source: String = "", val raw: String = "")
-fun commentImageIdentity(url: String) = url.substringBefore('?').replace(Regex("/(thumbnail|bmiddle|orj960|large|mw2000|original)/"), "/")
+private val cdnPicture = Regex("""https://[A-Za-z0-9.-]+\.sinaimg\.cn/(?:thumbnail|middle|bmiddle|small|square|large|original|largest|(?:orj|mw|cmw)\d+)/([A-Za-z0-9_-]+)\.(?:jpe?g|gif|png|webp|bmp|heic)""", RegexOption.IGNORE_CASE)
+private val pictureSize = Regex("/(thumbnail|bmiddle|orj960|large|mw2000|original)/")
+fun commentImageIdentity(url: String): String {
+    val path = url.substringBefore('?').substringBefore('#')
+    return cdnPicture.matchEntire(path)?.groupValues?.get(1) ?: path.replace(pictureSize, "/")
+}
 fun parseComment(o: JSONObject, inherited: Set<String> = emptySet(), depth: Int = 0): Comment {
     val user = o.optJSONObject("user") ?: JSONObject()
     val pictures = mutableListOf<Media>()
@@ -145,8 +155,31 @@ fun parsePost(o: JSONObject, depth: Int = 0): Post {
     val user = o.optJSONObject("user") ?: JSONObject()
     val infos = o.optJSONObject("pic_infos")
     val ids = o.optJSONArray("pic_ids") ?: infos?.let { JSONArray(it.keys().asSequence().toList()) }
-    val images = if (ids != null) (0 until ids.length()).mapNotNull { index ->
+    val mix = o.optJSONObject("mix_media_info")
+    val mixedItems = mix?.optJSONArray("items")
+    val mixedIds = mutableSetOf<String>()
+    val media = mutableListOf<Media>()
+    mixedItems.objects().forEach { item ->
+        val info = item.optJSONObject("data") ?: return@forEach
+        if (item.optString("type") == "video") videoMedia(info)?.let(media::mergeVideo)
+        else if (item.optString("type") == "pic") {
+            val pic = info.optJSONObject("pic_info") ?: info
+            val url = listOf("largest", "original", "large", "pic_big", "bmiddle").firstNotNullOfOrNull { pic.optJSONObject(it)?.optString("url")?.takeIf(String::isNotBlank) }.orEmpty()
+            val source = secureImage(url).ifBlank { return@forEach }
+            media += pictureMedia(pic, source)
+            mixedIds += commentImageIdentity(source)
+            pic.optString("pid").ifBlank { info.optString("pic_id") }.takeIf(String::isNotBlank)?.let(mixedIds::add)
+        }
+    }
+    // Other fields can contain a second set of previews with unrelated filenames.
+    val completeMix = mixedItems != null && mixedIds.isNotEmpty() && media.size == mixedItems.length() &&
+        media.size >= mix.optInt("total_number") && media.size >= mix.optInt("total") &&
+        media.size >= (o.optJSONArray("mix_media_ids")?.length() ?: 0) &&
+        media.size >= o.optInt("pic_num") && media.size >= (ids?.length() ?: 0) &&
+        media.size >= (o.optJSONArray("pics")?.length() ?: 0)
+    val images = if (completeMix) emptyList() else if (ids != null) (0 until ids.length()).mapNotNull { index ->
         val id = ids.optString(index)
+        if (id in mixedIds) return@mapNotNull null
         val info = infos?.optJSONObject(id)
         val url = listOf("largest", "original", "large", "bmiddle").firstNotNullOfOrNull { key ->
             info?.optJSONObject(key)?.optString("url")?.takeIf(String::isNotBlank)
@@ -159,17 +192,7 @@ fun parsePost(o: JSONObject, depth: Int = 0): Post {
         } ?: it.optString("url")
         secureImage(url).takeIf(String::isNotEmpty)?.let { source -> pictureMedia(it, source) }
     }
-    val media = mutableListOf<Media>()
-    o.optJSONObject("mix_media_info")?.optJSONArray("items").objects().forEach { item ->
-        val info = item.optJSONObject("data") ?: return@forEach
-        if (item.optString("type") == "video") videoMedia(info)?.let(media::mergeVideo)
-        else if (item.optString("type") == "pic") {
-            val pic = info.optJSONObject("pic_info") ?: info
-            val url = listOf("largest", "original", "large", "pic_big", "bmiddle").firstNotNullOfOrNull { pic.optJSONObject(it)?.optString("url")?.takeIf(String::isNotBlank) }.orEmpty()
-            if (secureImage(url).isNotBlank()) media += pictureMedia(pic, secureImage(url))
-        }
-    }
-    media += images.filterNot { image -> media.any { it.url == image.url } }
+    media += if (mixedIds.isEmpty()) images else images.filterNot { commentImageIdentity(it.url) in mixedIds }
     if (!o.has("retweeted_status") && media.none { it.video.isNotBlank() && !it.live }) o.optJSONObject("page_info")?.let(::videoMedia)?.let { media += it }
     val liveFids = infos?.keys()?.asSequence()?.mapNotNull { key ->
         infos.optJSONObject(key)?.takeIf { it.optString("type") == "livephoto" }?.optString("fid")?.takeIf { it.matches(Regex("[0-9]+")) }
@@ -178,6 +201,7 @@ fun parsePost(o: JSONObject, depth: Int = 0): Post {
         .filterNot { link -> videoObjectId(link.optString("long_url"))?.substringAfter(':') in liveFids }
         .mapNotNull(::linkedVideo).forEach(media::mergeVideo)
     for (image in embeddedMedia(o)) {
+        if (completeMix && !image.card && image.article.isBlank()) continue
         val existing = media.indexOfFirst { (it.video.isBlank() || it.live) && commentImageIdentity(it.url) == commentImageIdentity(image.url) }
         if (existing < 0) media += image else if (!media[existing].live) media[existing] = if (image.card) image else image.copy(url = media[existing].url)
     }
@@ -194,7 +218,7 @@ fun parsePost(o: JSONObject, depth: Int = 0): Post {
         author = user.optString("screen_name", "未知用户"), uid = user.optString("idstr").ifEmpty { user.optString("id") },
         avatar = secureImage(user.optString("avatar_large").ifEmpty { user.optString("profile_image_url") }),
         text = text.withoutWebCardLinks(media),
-        time = o.optString("created_at"), source = plainText(o.optString("source")), images = media,
+        time = o.optString("created_at"), source = plainText(o.optString("source")), images = media, completeMix = completeMix,
         repost = if (depth < 1) o.optJSONObject("retweeted_status")?.let { parsePost(it, depth + 1) } else null,
         comments = o.optInt("comments_count"), likes = o.optInt("attitudes_count"), shares = o.optInt("reposts_count"),
         longText = o.optBoolean("isLongText") || o.optBoolean("is_long_text"),

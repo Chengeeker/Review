@@ -196,6 +196,22 @@ class NativeAccountReadsTest {
         assertEquals(listOf("/ajax/statuses/longtext"), requests)
     }
 
+    @Test fun mixedDetailReplacesStaleGallery() = runBlocking {
+        val items = (1..9).joinToString(",") {
+            if (it == 5) """{"type":"video","data":{"media_info":{"stream_url":"https://example.org/video.mp4"}}}"""
+            else """{"type":"pic","data":{"large":{"url":"https://example.org/$it.jpg"}}}"""
+        }
+        val raw = """{"id":"123","mix_media_info":{"items":[$items]}}"""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(raw.toResponseBody()).build()
+        }.build()
+        val repository = Repository()
+        ApiClient::class.java.getDeclaredField("client").apply { isAccessible = true }.set(repository.api, client)
+        val expected = parsePost(org.json.JSONObject(raw))
+        val stale = expected.copy(images = expected.images + (1..5).map { Media("https://example.org/preview$it.jpg") })
+        assertEquals(expected.images, repository.detail("SUB=detail-fixture", stale).images)
+    }
+
     @Test fun detailKeepsAvailableFullTextWhenSupplementFails() = runBlocking {
         val repository = Repository()
         val preview = "预览正文"

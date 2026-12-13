@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
@@ -20,18 +22,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
-class ReviewBackdrop(val layer: GraphicsLayer) { var origin = Offset.Zero; var revision = 0L }
+class ReviewBackdrop(val layer: GraphicsLayer) {
+    var origin = Offset.Zero
+    var screenOrigin = Offset.Zero
+    var revision = 0L
+}
 val LocalBackdrop = staticCompositionLocalOf<ReviewBackdrop?> { null }
 val LocalContentTop = staticCompositionLocalOf { 0.dp }
 
-fun Modifier.recordBackdrop(backdrop: ReviewBackdrop) = onGloballyPositioned { backdrop.origin = it.positionInRoot() }.drawWithContent {
+fun Modifier.recordBackdrop(backdrop: ReviewBackdrop) = onGloballyPositioned {
+    backdrop.origin = it.positionInRoot()
+    backdrop.screenOrigin = it.positionOnScreen()
+}.drawWithContent {
     backdrop.layer.record { this@drawWithContent.drawContent() }
     backdrop.revision++
     drawLayer(backdrop.layer)
 }
 
 @Composable
-fun Modifier.frostedBackdrop(color: Color, panel: Boolean = false, blur: Dp = 20.dp, panelAlpha: Float = .82f, showBorder: Boolean = true): Modifier {
+fun Modifier.frostedBackdrop(color: Color, panel: Boolean = false, blur: Dp = 20.dp, panelAlpha: Float = .82f,
+    showBorder: Boolean = true, crossWindow: Boolean = false): Modifier {
     val border = androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant.copy(alpha = .24f)
     val backdrop = LocalBackdrop.current
     val sample = rememberGraphicsLayer()
@@ -60,7 +70,11 @@ fun Modifier.frostedBackdrop(color: Color, panel: Boolean = false, blur: Dp = 20
             delay(32)
         }
     }
-    return this.onGloballyPositioned { position = it.positionInRoot() }.clipToBounds().drawWithContent {
+    return this.onGloballyPositioned {
+        val screen = if (crossWindow) it.positionOnScreen() else Offset.Unspecified
+        position = if (screen.isSpecified && backdrop != null && backdrop.screenOrigin.isSpecified)
+            screen - backdrop.screenOrigin + backdrop.origin else it.positionInRoot()
+    }.clipToBounds().drawWithContent {
         if (backdrop != null && Build.VERSION.SDK_INT >= 31) {
             sample.renderEffect = BlurEffect(blur.toPx(), blur.toPx(), TileMode.Clamp)
             sample.record {
@@ -72,7 +86,12 @@ fun Modifier.frostedBackdrop(color: Color, panel: Boolean = false, blur: Dp = 20
             sample.record(size = small) {
                 scale(.25f, .25f, Offset.Zero) { translate(backdrop.origin.x - position.x, backdrop.origin.y - position.y) { drawLayer(backdrop.layer) } }
             }
-            capture.size = small; capture.radius = (blur.toPx() / 4).toInt().coerceAtLeast(1); capture.revision = backdrop.revision
+            if (crossWindow && (capture.position != position || capture.size != small || capture.sourceRevision != backdrop.revision)) {
+                capture.position = position
+                capture.sourceRevision = backdrop.revision
+                capture.revision++
+            } else if (!crossWindow) capture.revision = backdrop.revision
+            capture.size = small; capture.radius = (blur.toPx() / 4).toInt().coerceAtLeast(1)
             legacyImage?.let { drawImage(it, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Medium) }
         }
         drawRect(color.copy(alpha = if (panel) panelAlpha else .45f))
@@ -84,7 +103,13 @@ fun Modifier.frostedBackdrop(color: Color, panel: Boolean = false, blur: Dp = 20
     }
 }
 
-private class LegacyBlurCapture { var revision = -1L; var size = IntSize.Zero; var radius = 1 }
+private class LegacyBlurCapture {
+    var revision = -1L
+    var sourceRevision = -1L
+    var position = Offset.Unspecified
+    var size = IntSize.Zero
+    var radius = 1
+}
 
 fun blurPixels(pixels: IntArray, width: Int, height: Int, radius: Int) {
     require(width > 0 && height > 0 && pixels.size == width * height)

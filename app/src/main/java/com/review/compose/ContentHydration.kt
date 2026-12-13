@@ -25,6 +25,16 @@ fun needsCardHydration(post: Post): Boolean {
     return (parsePoll(data) == null && vote) || (post.images.none { it.video.isNotBlank() && !it.live } && (card || post.source == "微博直播"))
 }
 
+internal fun Post.withDetailMedia(source: Post): Post {
+    val images = when {
+        completeMix -> this.images
+        source.completeMix -> source.images
+        else -> mergeStatusMedia(source.images, this.images)
+    }
+    return copy(images = images, completeMix = completeMix || source.completeMix,
+        text = text.ifBlank { source.text }.withoutWebCardLinks(images))
+}
+
 fun mergeStatusMedia(old: List<Media>, fresh: List<Media>): List<Media> {
     val video = fresh.any { it.video.isNotBlank() && !it.live }
     val merged = mutableListOf<Media>()
@@ -74,8 +84,7 @@ suspend fun Repository.hydrateCards(cookie: String, source: Post): Post {
             extra.keys().forEach { merged.put(it, extra.opt(it)) }
             if (original.has("title")) merged.put("title", original.opt("title"))
             val hydrated = parsePost(merged)
-            val images = mergeStatusMedia(source.images, hydrated.images)
-            post = hydrated.copy(images = images, text = hydrated.text.ifBlank { source.text }.withoutWebCardLinks(images),
+            post = hydrated.withDetailMedia(source).copy(
                 avatar = if (source.uid == hydrated.uid) source.avatar.ifBlank { hydrated.avatar } else hydrated.avatar)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }

@@ -327,6 +327,33 @@ class ContentTest {
         assertTrue(post.copy(images = gallery.take(9)).shouldShowLongTextToggle())
         assertTrue(post.copy(text = "正文".repeat(70)).shouldShowLongTextToggle())
     }
+    @Test fun detailCountsAbbreviateThousandsAndTenThousands() {
+        assertEquals(listOf("999", "1K", "2.3K", "1w", "1.5w", "13.6w", "1亿"),
+            listOf(999, 1000, 2300, 10458, 14961, 136414, 100000000).map(::detailCount))
+    }
+
+    @Test fun mixedPicturesKeepVideoPositionAcrossCdnVariants() {
+        val items = (1..9).joinToString(",") {
+            if (it == 5) """{"type":"video","data":{"media_info":{"stream_url":"https://example.org/a.mp4"}}}"""
+            else """{"type":"pic","data":{"large":{"url":"https://wx2.sinaimg.cn/large/p$it.jpg"}}}"""
+        }
+        val extra = listOf(1,2,3,6,8).joinToString(",") { """{"url":"https://wx1.sinaimg.cn/mw690/preview$it.jpg?t=1"}""" }
+        val raw = JSONObject("""{"id":"1","mix_media_info":{"items":[$items]},"pics":[$extra]}""")
+        val post = parsePost(raw)
+        val media = post.images
+        assertEquals(9, media.size)
+        assertTrue(media[4].video.isNotBlank())
+        assertEquals(9, mergeStatusMedia(media, listOf(Media("https://wx3.sinaimg.cn/large/p1.jpg"))).size)
+        val stale = post.copy(images = media + media.take(5)).snapshot().apply { remove("completeMix") }
+        assertEquals(media, Post.restore(stale).images)
+        val previews = parsePost(JSONObject("""{"id":"1","pics":[$extra]}"""))
+        assertEquals(media, previews.withDetailMedia(post).images)
+        val more = JSONObject("""{"id":"1","mix_media_info":{"items":[$items,{"type":"pic","data":{"large":{"url":"https://example.org/10.jpg"}}}]}}""")
+        assertEquals(10, parsePost(more).images.size)
+        raw.getJSONObject("mix_media_info").put("total_number", 14)
+        assertEquals(14, parsePost(raw).images.size)
+    }
+
     @Test fun mixedMediaOrderAndCardMetadataSurviveSnapshots() {
         val post = parsePost(JSONObject("""{"id":"1","text_raw":"Text","user":{"screen_name":"A"},"mix_media_info":{"items":[{"type":"video","data":{"page_pic":"https://example.com/cover.jpg","media_info":{"stream_url":"https://example.com/video.mp4"}}},{"type":"pic","data":{"pic_info":{"largest":{"url":"https://example.com/photo.jpg","width":100,"height":200}}}}]},"url_struct":[{"url_type":39,"pic_url":"https://example.com/card.png","media_pic_url":"https://example.com/background.jpg","url_title":"Birthday"}]}"""))
         assertTrue(post.images[0].video.isNotBlank()); assertEquals(200, post.images[1].height)

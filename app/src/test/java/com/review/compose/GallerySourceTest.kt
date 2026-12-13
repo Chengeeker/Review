@@ -86,6 +86,27 @@ class GallerySourceTest {
             .invoke(null, node, view.width, view.height) as Bitmap
         bitmap.recycle(); node.discardDisplayList()
     }
+    @Test fun restoredMixedGridAndGalleryHaveNineItems() {
+        val items = (1..9).joinToString(",") {
+            if (it == 5) """{"type":"video","data":{"page_pic":"https://example.invalid/front.png","media_info":{"stream_url":"https://example.invalid/clip.mp4"}}}"""
+            else """{"type":"pic","data":{"large":{"url":"https://example.invalid/photo.png?id=$it"}}}"""
+        }
+        val post = parsePost(org.json.JSONObject("""{"id":"991","user":{"screen_name":"作者"},"mix_media_info":{"items":[$items]},"pic_ids":["a","b","c","d","e"]}"""))
+        val old = post.copy(images = post.images + post.images.take(5)).snapshot().apply { remove("completeMix") }
+        val restored = Post.restore(old)
+        var openedPage: Pair<Int, Int>? = null
+        show {
+            CompositionLocalProvider(LocalGalleryOpenFrom provides null) {
+                MediaGrid(restored, true) { gallery, index -> openedPage = gallery.size to index }
+            }
+        }
+        awaitImages(9, "作者的第 9 张图片")
+        compose.onNodeWithContentDescription("作者的第 10 张图片").assertDoesNotExist()
+        compose.onNodeWithContentDescription("播放视频").assertIsDisplayed()
+        compose.onNodeWithContentDescription("作者的第 9 张图片").performClick()
+        assertEquals(9 to 8, openedPage)
+    }
+
     @Test fun detailMetadataRefreshKeepsTheDecodedGalleryOrigin() {
         var post by mutableStateOf(Post("991", "详情作者", text = "", images = listOf(Media("https://example.invalid/photo.png", width = 100, height = 60))))
         show { MediaGrid(post, true) { _, _ -> error("Expected shared transition source") } }

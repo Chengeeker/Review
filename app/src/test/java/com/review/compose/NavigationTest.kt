@@ -325,6 +325,99 @@ class NavigationTest {
         assertEquals(start, quickComment.fetchSemanticsNode().boundsInRoot)
     }
 
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h710dp-xxhdpi")
+    fun detailSortKeepsOneLineWithLargeCounts() = checkDetailSortLayout()
+
+    @Test fun detailSortAlignsWithTabs() = checkDetailSortLayout()
+
+    private fun checkDetailSortLayout() {
+        ready()
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
+        compose.runOnIdle { model.openPost(Post("123", "作者", text = "正文", demo = true, shares = 10458, comments = 14961, likes = 136414)) }
+        fun checkLabel(title: String) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(title, 1, layouts.single().lineCount)
+            val layout = layouts.single()
+            assertEquals(title.length, layout.getLineEnd(0, visibleEnd = true))
+            assertTrue(title, !layout.isLineEllipsized(0) && layout.getLineRight(0) <= layout.size.width + .5f)
+            assertTrue(title, layout.getLineBottom(0) <= layout.size.height + .5f)
+        }
+        val titles = listOf("按热度", "转发 1w", "评论 1.5w", "赞 13.6w")
+        fun checkRow() {
+            titles.forEach(::checkLabel)
+            val bounds = titles.map { compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+            val icon = compose.onNodeWithContentDescription("排序方式", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+            val density = compose.activity.resources.displayMetrics.density
+            for (label in bounds.drop(1) + icon) assertEquals(bounds.first().center.y, label.center.y, 1.5f)
+            assertEquals(bounds[1].left - screen.left, screen.right - bounds[0].right, density)
+            val gaps = listOf(bounds[2].left - bounds[1].right, bounds[3].left - bounds[2].right, icon.left - bounds[3].right)
+            assertTrue(gaps.toString(), gaps.min() > 0 && gaps.max() - gaps.min() <= 2 * density)
+        }
+        checkRow()
+        compose.runOnIdle { model.updateTextScale(1.5f) }
+        checkRow()
+        compose.onNodeWithText("按热度").performClick()
+        compose.onNodeWithText("按时间").performClick()
+        compose.onNodeWithText("按时间").assertIsDisplayed()
+    }
+
+    @Test fun detailSortStaysAnchoredWhenChangingTabsAndOpeningGlassMenus() {
+        ready()
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
+        val field = ApiClient::class.java.getDeclaredField("client").apply { isAccessible = true }
+        val previous = field.get(model.repository.api)
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        field.set(model.repository.api, okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            val data = if (chain.request().url.encodedPath.endsWith("/show")) """[{"id":"42","screen_name":"点赞用户"}]""" else "[]"
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"ok":1,"data":$data}""".toResponseBody()).build()
+        }.build())
+        try {
+            compose.runOnIdle {
+                model.setOption("liquidGlass", true)
+                model.openPost(Post("123", "作者", text = (1..45).joinToString("\n") { "第 $it 行" },
+                    demo = true, shares = 10458, comments = 14961, likes = 136414))
+            }
+            compose.onNodeWithContentDescription("评论").performClick()
+            val labels = listOf("转发 1w", "评论 1.5w", "赞 13.6w", "按热度")
+            fun positions() = labels.map { compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            val before = positions()
+            fun select(index: Int, result: String) {
+                compose.onNodeWithText(labels[index]).performClick()
+                compose.onNodeWithText(labels[index]).assertIsSelected()
+                compose.waitUntil(5000) { compose.onAllNodesWithText(result).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(result).assertIsDisplayed()
+                assertEquals(before, positions())
+            }
+            select(0, "暂无内容")
+            select(2, "点赞用户")
+            select(1, PreviewContent.comments.first().author)
+            select(2, "点赞用户")
+            compose.mainClock.autoAdvance = false
+            try {
+                for (index in listOf(0, 1, 2)) {
+                    compose.onNodeWithText(labels[index]).performClick()
+                    compose.mainClock.advanceTimeBy(64)
+                    assertEquals(before, positions())
+                }
+            } finally { compose.mainClock.autoAdvance = true }
+            compose.onNodeWithText("点赞用户").assertIsDisplayed()
+            assertEquals(2, requests.get())
+            compose.onNodeWithText("按热度").performClick()
+            compose.onNodeWithText("按时间").performClick()
+            compose.onNodeWithText(labels[1]).assertIsSelected()
+            compose.onNodeWithText("按时间").assertIsDisplayed()
+            compose.onNodeWithContentDescription("更多操作").performClick()
+            compose.onNodeWithText("复制微博链接").performClick()
+            compose.onNodeWithText("查看编辑记录").assertDoesNotExist()
+        } finally { field.set(model.repository.api, previous) }
+    }
+
     @Test fun detailCapsulesReplaceCardActionsAndOpenCommentsAndRepostDraft() {
         ready()
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
