@@ -36,7 +36,7 @@ jobs:
             local jar="$HOME/.m2/repository/$path"
             mkdir -p "$(dirname "$jar")"
             for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
-              if echo "$2  $jar" | sha256sum --check --status 2>/dev/null; then return 0; fi
+              if [[ -f "$jar" ]] && echo "$2  $jar" | sha256sum --check --status; then return 0; fi
               if curl -fsSL --retry 2 --max-time 120 "$repo/$path" -o "$jar.tmp" &&
                  echo "$2  $jar.tmp" | sha256sum --check; then
                 mv "$jar.tmp" "$jar"
@@ -47,6 +47,9 @@ jobs:
           }
           sdk 15-robolectric-13954326-i7 06c4c8602d6db7486266a982bc55834ed6dfebd62a0b88daca204139ecf142cb
           sdk 16-robolectric-13921718-i7 16f1f751643d1d3d5592008846bbdfc1e57cff15e6ec303d26584de3b6ac25ec
+      # Run the asynchronous revision sheet in a fresh Robolectric worker.
+      - name: Verify revision history and pagination
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest --tests '*NavigationTest.postMenuLoadsActualRevisionTextAndOlderPages'
       - name: Build, lint, and run focused UI tests
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
@@ -68,7 +71,6 @@ jobs:
           --tests '*NavigationTest.detailCapsules*'
           --tests '*NavigationTest.postMoreMenu*'
           --tests '*NavigationTest.postCopy*'
-          --tests '*NavigationTest.postMenu*'
           --tests '*PagingStateTest'
           --tests '*ContentTest.detailCounts*'
           --tests '*ContentTest.mixedPictures*'
