@@ -2,7 +2,7 @@ name: Build Android ARM64
 
 on:
   push:
-    branches: [main, codex/reading-immersion]
+    branches: [main, codex/reading-immersion, codex/preview-lucent-menus]
   workflow_dispatch:
 
 permissions:

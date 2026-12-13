@@ -193,11 +193,7 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
                                 Spacer(Modifier.width(3.dp))
                                 Text(sortLabels[sort], maxLines = 1, fontSize = 12.5.sp, fontWeight = reviewWeight(FontWeight.Medium), color = colors.primary)
                             }
-                            val shape = RoundedCornerShape(12.dp)
-                            val glass = menuGlass(shape)
-                            DropdownMenu(sorting, { sorting = false }, modifier = glass ?: Modifier, shape = shape,
-                                containerColor = if (glass == null) MenuDefaults.containerColor else Color.Transparent,
-                                shadowElevation = if (glass == null) MenuDefaults.ShadowElevation else 0.dp) {
+                            ReviewActionDropdown(sorting, { sorting = false }) {
                                 listOf(2, 0, 1).forEach { i ->
                                     val icon = when (i) {
                                         0 -> Icons.Rounded.LocalFireDepartment

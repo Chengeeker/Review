@@ -192,7 +192,7 @@ fun BrowserScreen(url: String) {
                 IconButton(onClick = hapticClick { retry() }) { Icon(Icons.Rounded.Refresh, "刷新") }
                 Box {
                     IconButton(onClick = hapticClick { menu = true }) { Icon(Icons.Rounded.MoreVert, "更多") }
-                    DropdownMenu(menu, { menu = false }) {
+                    ReviewActionDropdown(menu, { menu = false }, browser = true) {
                         DropdownMenuItem(text = { Text("复制链接") }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(20.dp)) }, onClick = hapticClick {
                             menu = false
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("链接", current))

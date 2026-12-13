@@ -306,7 +306,11 @@ fun PostActions() {
 }
 
 @Composable
-private fun PostActionSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun PostActionSheet(
+    onDismiss: () -> Unit,
+    solidColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    content: @Composable () -> Unit,
+) {
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val glass = menuGlass(shape)
     val colors = MaterialTheme.colorScheme
@@ -319,7 +323,7 @@ private fun PostActionSheet(onDismiss: () -> Unit, content: @Composable () -> Un
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, shape = shape,
-        containerColor = if (glass == null) colors.surfaceContainerLow else Color.Transparent,
+        containerColor = if (glass == null) solidColor else Color.Transparent,
         contentColor = colors.onSurface, dragHandle = null, contentWindowInsets = { WindowInsets(0) }) {
         // Material applies the slide offset after the outer modifier. Draw inside the moving sheet.
         Column((glass ?: Modifier).fillMaxWidth().windowInsetsPadding(BottomSheetDefaults.windowInsets),
@@ -333,6 +337,36 @@ private fun PostActionSheet(onDismiss: () -> Unit, content: @Composable () -> Un
                 else if (sheet.hasPartiallyExpandedState) collapse { scope.launch { sheet.partialExpand() }; true }
             }.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
                 BottomSheetDefaults.DragHandle()
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun ReviewActionDropdown(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    browser: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var attached by remember { mutableStateOf(false) }
+    if (!expanded && !attached) return
+    val snapshot = rememberBrowserMenuSnapshot(browser && LocalReview.current.bool("liquidGlass"))
+    val page = if (!browser) LocalBackdrop.current else remember(snapshot) {
+        snapshot?.let { ReviewBackdrop(it.layer).apply { screenOrigin = it.screenOrigin } }
+    }
+    CompositionLocalProvider(LocalBackdrop provides page) {
+        val shape = RoundedCornerShape(12.dp)
+        val glass = menuGlass(shape)
+        DropdownMenu(
+            expanded, onDismiss, modifier = glass ?: Modifier, shape = shape,
+            containerColor = if (glass == null) MenuDefaults.containerColor else Color.Transparent,
+            shadowElevation = if (glass == null) MenuDefaults.ShadowElevation else 0.dp,
+        ) {
+            DisposableEffect(Unit) {
+                attached = true
+                onDispose { attached = false }
             }
             content()
         }

@@ -7,7 +7,9 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.*
@@ -27,7 +29,7 @@ import coil.compose.SubcomposeAsyncImage
 import org.json.JSONObject
 
 @Composable
-fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit, reply: (Comment) -> Unit, thread: () -> Unit, refresh: () -> Unit, inThread: Boolean = false) {
+fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit, reply: (Comment) -> Unit, thread: () -> Unit, refresh: () -> Unit, inThread: Boolean = false, onMenuVisibility: ((Boolean) -> Unit)? = null) {
     val model = LocalReview.current
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -83,11 +85,16 @@ fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit
         }
     }
     menu?.let { selected ->
-        ModalBottomSheet({ menu = null }, dragHandle = null, containerColor = colors.surface, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-            Spacer(Modifier.height(8.dp)); Box(Modifier.align(Alignment.CenterHorizontally).size(38.dp, 4.5.dp).background(colors.onSurfaceVariant.copy(alpha = .4f), RoundedCornerShape(2.25.dp))); Spacer(Modifier.height(4.dp))
-            ReviewListItem(headlineContent = { Text("回复 @${selected.author}") }, leadingContent = { Icon(Icons.AutoMirrored.Rounded.Reply, null) }, modifier = Modifier.reviewClickable { menu = null; reply(selected) })
-            ReviewListItem(headlineContent = { Text("复制评论内容") }, leadingContent = { Icon(Icons.Rounded.ContentCopy, null) }, modifier = Modifier.reviewClickable { menu = null; (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("评论", selected.text)); model.notice = "评论已复制到剪贴板" })
-            if (model.uid.isNotBlank() && (selected.uid == model.uid || post.uid == model.uid)) ReviewListItem(headlineContent = { Text("删除评论", color = colors.error) }, supportingContent = if (post.uid == model.uid && selected.uid != model.uid) { { Text("博主可删除他人评论", fontSize = 12.sp, color = colors.error.copy(alpha = .8f)) } } else null, leadingContent = { Icon(Icons.Rounded.DeleteOutline, null, tint = colors.error) }, modifier = Modifier.reviewClickable { menu = null; deletion = selected })
+        if (onMenuVisibility != null) DisposableEffect(Unit) {
+            onMenuVisibility(true)
+            onDispose { onMenuVisibility(false) }
+        }
+        PostActionSheet(onDismiss = { menu = null }, solidColor = colors.surface) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                ReviewListItem(headlineContent = { Text("回复 @${selected.author}") }, leadingContent = { Icon(Icons.AutoMirrored.Rounded.Reply, null) }, modifier = Modifier.reviewClickable { menu = null; reply(selected) })
+                ReviewListItem(headlineContent = { Text("复制评论内容") }, leadingContent = { Icon(Icons.Rounded.ContentCopy, null) }, modifier = Modifier.reviewClickable { menu = null; (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("评论", selected.text)); model.notice = "评论已复制到剪贴板" })
+                if (model.uid.isNotBlank() && (selected.uid == model.uid || post.uid == model.uid)) ReviewListItem(headlineContent = { Text("删除评论", color = colors.error) }, supportingContent = if (post.uid == model.uid && selected.uid != model.uid) { { Text("博主可删除他人评论", fontSize = 12.sp, color = colors.error.copy(alpha = .8f)) } } else null, leadingContent = { Icon(Icons.Rounded.DeleteOutline, null, tint = colors.error) }, modifier = Modifier.reviewClickable { menu = null; deletion = selected })
+            }
         }
     }
     deletion?.let { selected ->
