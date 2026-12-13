@@ -29,6 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -259,11 +263,7 @@ fun PostActions() {
         val owned = model.uid.isNotBlank() && post.uid == model.uid
         val fullText = remember(post.raw, post.text) { post.availableFullText().ifBlank { post.text } }
         val editCount = post.data.optInt("edit_count")
-        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        val glass = menuGlass(shape)
-        ModalBottomSheet(onDismissRequest = { model.actionPost = null }, modifier = glass ?: Modifier,
-            containerColor = if (glass == null) colors.surfaceContainerLow else Color.Transparent,
-            contentColor = colors.onSurface, shape = shape) {
+        PostActionSheet(onDismiss = { model.actionPost = null }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
                 if (owned) {
                     PostActionTile(Icons.Outlined.Edit, "编辑微博") {
@@ -303,6 +303,40 @@ fun PostActions() {
         confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
             onClick = hapticClick { delete = null; model.postAction(post, "delete") }) { Text("确定删除") } },
         dismissButton = { TextButton(onClick = hapticClick { delete = null }) { Text("取消") } }) }
+}
+
+@Composable
+private fun PostActionSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val glass = menuGlass(shape)
+    val colors = MaterialTheme.colorScheme
+    val sheet = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
+    fun close() {
+        scope.launch {
+            sheet.hide()
+            if (!sheet.isVisible) onDismiss()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, shape = shape,
+        containerColor = if (glass == null) colors.surfaceContainerLow else Color.Transparent,
+        contentColor = colors.onSurface, dragHandle = null, contentWindowInsets = { WindowInsets(0) }) {
+        // Material applies the slide offset after the outer modifier. Draw inside the moving sheet.
+        Column((glass ?: Modifier).fillMaxWidth().windowInsetsPadding(BottomSheetDefaults.windowInsets),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            val partial = sheet.currentValue == SheetValue.PartiallyExpanded
+            Box(Modifier.reviewClickable(onClickLabel = if (partial) "展开菜单" else "关闭菜单") {
+                if (partial) scope.launch { sheet.expand() } else close()
+            }.semantics {
+                dismiss { close(); true }
+                if (partial) expand { scope.launch { sheet.expand() }; true }
+                else if (sheet.hasPartiallyExpandedState) collapse { scope.launch { sheet.partialExpand() }; true }
+            }.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
+                BottomSheetDefaults.DragHandle()
+            }
+            content()
+        }
+    }
 }
 
 @Composable

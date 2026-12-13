@@ -139,9 +139,8 @@ class NavigationTest {
         assertTrue("Missing text layout for $text", results.isNotEmpty())
         assertTrue("Dark surface must not retain a light-theme foreground for $text", results.first().layoutInput.style.color.luminance() > .45f)
     }
-    private fun captureBitmap(): Bitmap {
+    private fun captureBitmap(view: android.view.View = compose.activity.window.decorView): Bitmap {
         compose.waitForIdle()
-        val view = compose.activity.window.decorView
         val node = android.graphics.RenderNode("page-capture").apply { setPosition(0, 0, view.width, view.height) }
         compose.runOnUiThread { view.draw(node.beginRecording()); node.endRecording() }
         val hardware = android.graphics.HardwareRenderer::class.java.getDeclaredMethod("createHardwareBitmap", android.graphics.RenderNode::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
@@ -816,6 +815,47 @@ class NavigationTest {
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("最新微博").assertIsDisplayed()
     }
+    @Test fun postMoreMenuPaintsOnlyAtTheBottomFromFeedAndDetail() {
+        ready()
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
+        compose.runOnIdle {
+            model.updateTheme(2)
+            model.setOption("liquidGlass", true)
+            model.setOption("translucentNavigationGlass", true)
+        }
+        fun checkPanel() {
+            val label = compose.onNodeWithText("复制微博正文", useUnmergedTree = true).assertIsDisplayed()
+            val bounds = label.fetchSemanticsNode().boundsInRoot
+            // The dialog owns a separate window. Semantics alone can pass even if a layer clips every item.
+            val image = captureBitmap(commentHost())
+            try {
+                assertTrue("Menu row $bounds, height ${image.height}", bounds.center.y > image.height / 2)
+                val above = image.getPixel(image.width / 2, image.height / 4)
+                assertTrue("Glass leaked above the sheet: ${above.toUInt().toString(16)}", android.graphics.Color.alpha(above) < 180)
+                var lightPixels = 0
+                for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
+                    for (x in bounds.left.toInt() until bounds.right.toInt()) {
+                        val pixel = image.getPixel(x, y)
+                        if (android.graphics.Color.alpha(pixel) > 200 && android.graphics.Color.green(pixel) > 145) lightPixels++
+                    }
+                }
+                assertTrue("Menu text missing at $bounds: $lightPixels bright pixels", lightPixels > 30)
+            } finally { image.recycle() }
+        }
+        compose.onAllNodesWithContentDescription("更多").onFirst().assertIsDisplayed().performClick()
+        checkPanel()
+        compose.onNode(isDialog()).performTouchInput { click(androidx.compose.ui.geometry.Offset(width / 2f, height / 4f)) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.runOnIdle {
+            model.setOption("translucentNavigationGlass", false)
+            model.openPost(model.feed.first())
+        }
+        compose.onNodeWithContentDescription("更多操作").performClick()
+        checkPanel()
+        compose.onNodeWithText("复制微博链接").performTouchInput { click() }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
     @Test fun postMoreMenuUsesFlutterActionsWithoutAnAuthorHeader() {
         ready()
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
