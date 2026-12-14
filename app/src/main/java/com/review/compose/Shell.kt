@@ -61,6 +61,15 @@ import kotlinx.coroutines.launch
 
 private class GalleryRequest(val media: List<Media>, val index: Int, val sources: Map<Int, GalleryOrigin> = emptyMap())
 
+private val galleryShellRoutes = setOf("detail", "article", "profile", "history", "advanced", "favorites", "saved", "groupPosts")
+
+// An inline gallery hides the system status bar while its scrolling source stays mounted.
+// Keep Material's cutout and horizontal insets. Only the top needs a stable minimum.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun galleryHeaderInsets(): WindowInsets =
+    TopAppBarDefaults.windowInsets.union(WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top))
+
 @Composable
 fun ReviewApp(model: ReviewModel = viewModel()) {
     val dark = when (model.theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
@@ -127,6 +136,8 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     val kind = route.name.substringBefore(':')
                     val root = kind == "root"
                     val feedReading = root && model.tab == 0
+                    val galleryPage = feedReading || route.name == "notificationsList:mentions" || kind in galleryShellRoutes
+                    val headerInsets = if (galleryPage) galleryHeaderInsets() else TopAppBarDefaults.windowInsets
                     val bars = rememberReadingBars(route.key, model.bool("feedImmersion", false) && (feedReading && !groupsOpen || kind in setOf("detail", "article")))
                     val hasTabsBelow = kind in setOf("favorites", "relations") || route.name == "notificationsList:mentions"
                     val ownsTopBar = kind in setOf("account", "webLogin", "draft", "edit", "groups", "search", "searchResults",
@@ -145,8 +156,8 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     if ((root && model.tab == 0) || (!root && !ownsTopBar)) {
                     Box(Modifier.readingSlide(bars, top = true).reviewPageHeader(showBorder = !hasTabsBelow)) {
                     if (root) {
-                        if (model.tab == 0) FeedTopBar({ groupsOpen = false; scope.launch { drawer.open() } }, groupsOpen, { groupsOpen = !groupsOpen; if (model.groups.isEmpty()) model.loadGroups() })
-                    } else TopAppBar(title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
+                        if (model.tab == 0) FeedTopBar(headerInsets, { groupsOpen = false; scope.launch { drawer.open() } }, groupsOpen, { groupsOpen = !groupsOpen; if (model.groups.isEmpty()) model.loadGroups() })
+                    } else TopAppBar(windowInsets = headerInsets, title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
                         navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, expandedHeight = 56.dp,
                         actions = { if (route.name == "style") TextButton(onClick = hapticClick(model::back)) { Text("确定") }
                             if (route.name == "detail") { IconButton(onClick = hapticClick { model.actionPost = route.post }) { Icon(Icons.Rounded.MoreHoriz, "更多操作") }; Spacer(Modifier.width(4.dp)) }
@@ -175,7 +186,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.recordBackdrop(backdrop).background(windowColor) else Modifier)
                             .padding(pagePadding).consumeWindowInsets(pagePadding).readingScroll(bars)) {
                             CompositionLocalProvider(LocalContentTop provides when {
-                                root -> TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
+                                root -> headerInsets.asPaddingValues().calculateTopPadding() + 56.dp
                                 behindShellBar -> padding.calculateTopPadding()
                                 else -> 0.dp
                             }) {
@@ -258,10 +269,10 @@ fun routeTitle(route: String): String = when (route.substringBefore(':')) {
     else -> "Review"
 }
 @Composable
-private fun FeedTopBar(openDrawer: () -> Unit, groupsOpen: Boolean, toggleGroups: () -> Unit) {
+private fun FeedTopBar(headerInsets: WindowInsets, openDrawer: () -> Unit, groupsOpen: Boolean, toggleGroups: () -> Unit) {
     val model = LocalReview.current
     val arrow by animateFloatAsState(if (groupsOpen) 180f else 0f, tween(200), label = "group-arrow")
-    TopAppBar(title = {
+    TopAppBar(windowInsets = headerInsets, title = {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(model.group.title, fontSize = 18.sp, fontWeight = reviewWeight(FontWeight.Bold))
             Spacer(Modifier.width(4.dp))

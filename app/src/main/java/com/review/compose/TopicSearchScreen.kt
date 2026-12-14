@@ -35,7 +35,7 @@ fun TopicSearchScreen(id: String, title: String, gallery: (List<Media>, Int) -> 
     LaunchedEffect(Unit) { inputFocus.requestFocus() }
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
     Scaffold(containerColor = colors.background, topBar = {
-        TopAppBar(title = {
+        TopAppBar(windowInsets = galleryHeaderInsets(), title = {
             BasicTextField(query, { query = it }, Modifier.fillMaxWidth().padding(start = 16.dp).focusRequester(inputFocus),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary), singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),

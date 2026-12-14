@@ -116,12 +116,14 @@ class NavigationTest {
             )
         }
     }
-    private fun injectStatusBarInset(): Int {
+    private fun injectStatusBarInset(visible: Boolean = true): Int {
         val inset = (42 * compose.activity.resources.displayMetrics.density).toInt()
         compose.runOnUiThread {
             val statusBars = androidx.core.view.WindowInsetsCompat.Type.statusBars()
+            val full = androidx.core.graphics.Insets.of(0, inset, 0, 0)
             androidx.core.view.ViewCompat.dispatchApplyWindowInsets(composeHost(), androidx.core.view.WindowInsetsCompat.Builder()
-                .setInsets(statusBars, androidx.core.graphics.Insets.of(0, inset, 0, 0)).setVisible(statusBars, true).build())
+                .setInsets(statusBars, if (visible) full else androidx.core.graphics.Insets.NONE)
+                .setInsetsIgnoringVisibility(statusBars, full).setVisible(statusBars, visible).build())
         }
         return inset
     }
@@ -1336,6 +1338,15 @@ class NavigationTest {
     @Test fun ownToolbarsReserveTheStatusInsetOnce() {
         ready()
         val inset = injectStatusBarInset()
+        val title = compose.onNodeWithText("最新微博")
+        val source = compose.onNodeWithContentDescription("山间来信的第 1 张图片")
+        val titleTop = title.fetchSemanticsNode().boundsInRoot.top
+        val sourceTop = source.fetchSemanticsNode().boundsInRoot.top
+        for (visible in listOf(false, true)) {
+            injectStatusBarInset(visible)
+            assertEquals(titleTop, title.fetchSemanticsNode().boundsInRoot.top, 1f)
+            assertEquals(sourceTop, source.fetchSemanticsNode().boundsInRoot.top, 1f)
+        }
         val density = compose.activity.resources.displayMetrics.density
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
         for (route in listOf("account", "draft", "edit:999", "groups", "browser:", "profileSearch:123",

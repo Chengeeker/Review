@@ -121,7 +121,7 @@ fun SearchResultsScreen(initial: String, gallery: (List<Media>, Int) -> Unit) {
     val filterScroll = rememberScrollState()
     SearchPage(query, { query = it }, {
         if (query.text.isNotBlank()) { submitted = query.text.trim(); model.rememberSearch(submitted); revision++ }
-    }, showBorder = false, tabsOffset = filtersOffset, tabs = {
+    }, showBorder = false, headerInsets = galleryHeaderInsets(), tabsOffset = filtersOffset, tabs = {
         PrimaryScrollableTabRow(selected, minTabWidth = 0.dp, edgePadding = 0.dp, scrollState = filterScroll,
             containerColor = Color.Transparent, divider = {}) {
             tabs.forEachIndexed { index, title ->

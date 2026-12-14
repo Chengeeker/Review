@@ -43,7 +43,8 @@ fun ProfileSearchScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
     val focusManager = LocalFocusManager.current
     val layer = rememberGraphicsLayer()
     val backdrop = remember(layer) { ReviewBackdrop(layer) }
-    val top = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
+    val headerInsets = galleryHeaderInsets()
+    val top = headerInsets.asPaddingValues().calculateTopPadding() + 56.dp
     fun submit() {
         if (query.isBlank()) return
         focusManager.clearFocus(); submitted = query.trim(); revision++
@@ -76,7 +77,7 @@ fun ProfileSearchScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
                         } }) { PostRow(it, gallery) }
                 }
             }
-            TopAppBar(title = {
+            TopAppBar(windowInsets = headerInsets, title = {
                 BasicTextField(query, { query = it }, Modifier.padding(end = 8.dp).fillMaxWidth().height(42.dp).background(colors.surfaceContainerHighest.copy(alpha = .5f), RoundedCornerShape(21.dp)).focusRequester(focus),
                     singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }), decorationBox = { inner ->

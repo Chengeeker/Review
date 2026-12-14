@@ -138,9 +138,11 @@ fun TopicScreen(requestedId: String, gallery: (List<Media>, Int) -> Unit, route:
     val title = header.optString("title").ifBlank { header.optString("nick") }
     val description = plainText(header.optString("description").ifBlank { header.optString("desc") })
     val avatar = secureImage(header.optString("image").ifBlank { header.optString("portrait").ifBlank { header.optString("avatar").ifBlank { header.optString("pic") } } })
-    val top = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
+    val headerInsets = galleryHeaderInsets()
+    val top = headerInsets.asPaddingValues().calculateTopPadding() + 56.dp
     val topBar: @Composable () -> Unit = {
         TopAppBar(
+            windowInsets = headerInsets,
             title = { Text(title.ifBlank { "超话" }, Modifier.padding(start = 16.dp), fontSize = 17.sp, fontWeight = reviewWeight(FontWeight.Bold)) },
             navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
             actions = {

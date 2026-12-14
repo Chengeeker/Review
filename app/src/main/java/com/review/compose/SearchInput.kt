@@ -63,13 +63,14 @@ fun ReviewModel.openSearchResults(value: String) {
 
 @Composable
 internal fun SearchPage(query: TextFieldValue, edit: (TextFieldValue) -> Unit, search: () -> Unit, showBorder: Boolean = true,
+    headerInsets: WindowInsets = TopAppBarDefaults.windowInsets,
     tabsOffset: State<Int?>? = null, tabs: @Composable () -> Unit = {}, content: @Composable (androidx.compose.ui.unit.Dp) -> Unit) {
     val model = LocalReview.current; val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val submit = { focus.clearFocus(); search() }
-    val top = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() + 56.dp
+    val top = headerInsets.asPaddingValues().calculateTopPadding() + 56.dp
     PageHeaderWithTabs(top, tabsOffset, showBorder, tabs, header = {
-        TopAppBar(title = {
+        TopAppBar(windowInsets = headerInsets, title = {
             BasicTextField(query, edit, Modifier.fillMaxWidth().height(40.dp).background(colors.onSurface.copy(alpha = .07f).compositeOver(colors.background), RoundedCornerShape(20.dp)), singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 18.125.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }), decorationBox = { inner ->
