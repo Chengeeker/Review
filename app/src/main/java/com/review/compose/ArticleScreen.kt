@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -135,14 +134,14 @@ fun ArticleScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
             }
             article = parsed ?: error("微博文章正文暂不可用")
             if (model.uid.isNotBlank()) articleCache.put(key, parsed)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "文章加载失败" }
         finally { busy = false }
     }
     LaunchedEffect(key) { if (article == null) load() }
     val colors = MaterialTheme.colorScheme
     if (article == null && (busy || error == null)) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return }
     val pulse = reviewPulse()
-    PullToRefreshBox(busy, hapticClick { scope.launch { load() } }) {
+    ReviewRefresh(busy, { scope.launch { load() } }, failed = error != null, enabled = !busy) {
         SelectionContainer {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = if (article == null) PaddingValues(horizontal = 28.dp, vertical = 120.dp) else PaddingValues(start = 16.dp, top = LocalContentTop.current + 12.dp, end = 16.dp, bottom = 32.dp)) {
             if (error != null && article == null) item {

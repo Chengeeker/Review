@@ -156,7 +156,7 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
                 page.copy(items = listOf(official ?: initialComment) + page.items.filterNot { it.id == (official ?: initialComment).id })
             } else page
         }
-        ReviewRefresh(selectedData.refreshing.value, onRefresh = {
+        ReviewRefresh(selectedData.pullRequested || selectedData.refreshing.value, enabled = !selectedData.busy.value, onRefresh = {
             if (!selectedData.busy.value) selectedData.pullRequested = true
         }, failed = selectedData.error.value != null, modifier = Modifier.fillMaxSize().then(if (backdrop != null) Modifier.recordBackdrop(backdrop) else Modifier)
             .background(MaterialTheme.colorScheme.background)) {

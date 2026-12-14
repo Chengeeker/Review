@@ -23,6 +23,39 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "zh-rCN-w412dp-h915dp-xxhdpi")
 class OverlayRenderingTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun refreshOnlyFollowsReleasedDragsAndHoldsImmediateResultsBelowHeader() {
+        var busy by mutableStateOf(true)
+        var requests = 0
+        val inset = 84.dp
+        compose.setContent { ReviewTheme(false) {
+            ReviewRefresh(busy, { requests++ }, topInset = inset) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = inset)) {
+                    item { Text("文章正文", Modifier.padding(16.dp)) }
+                }
+            }
+        } }
+        val row = compose.onNodeWithText("文章正文")
+        val top = row.fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithText("正在刷新...").assertDoesNotExist()
+        compose.runOnIdle { busy = false }
+        compose.onNodeWithText("刷新成功").assertDoesNotExist()
+        val surface = compose.onRoot()
+        surface.performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, height * .05f)) }
+        assertTrue(row.fetchSemanticsNode().boundsInRoot.top > top)
+        surface.performTouchInput { up() }
+        assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertEquals(0, requests)
+        surface.performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, height * .36f)) }
+        compose.onNodeWithText("释放立即刷新").assertIsDisplayed()
+        surface.performTouchInput { up() }
+        val result = compose.onNodeWithText("刷新成功").assertIsDisplayed()
+        assertTrue(result.getUnclippedBoundsInRoot().top >= inset)
+        assertEquals(1, requests)
+        assertTrue(row.fetchSemanticsNode().boundsInRoot.top > top)
+        compose.mainClock.advanceTimeBy(1800)
+        result.assertDoesNotExist()
+        assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
     @Test fun genericRowsKeepFlutterTypographyAndOuterPadding() {
         compose.setContent { ReviewTheme(false) { Column {
             ReviewListItem(headlineContent = { Text("单行项目") }, modifier = Modifier.testTag("one-line"))

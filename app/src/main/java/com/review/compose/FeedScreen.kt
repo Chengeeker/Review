@@ -76,7 +76,7 @@ fun FeedScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
         }
         return
     }
-    ReviewRefresh(pullRefreshPending && model.feedRefreshing && model.feed.isNotEmpty(), onRefresh = {
+    ReviewRefresh(pullRefreshPending && model.feedRefreshing, enabled = !model.feedLoading, onRefresh = {
         if (!model.feedLoading) { pullRefreshPending = true; model.refreshFeed() }
     }, failed = model.feedError != null) {
         LazyColumn(Modifier.fillMaxSize().testTag("feed-list").smoothFeedTail(state), state, contentPadding = if (model.feed.isEmpty()) PaddingValues(top = LocalContentTop.current) else PaddingValues(top = LocalContentTop.current + 4.dp, bottom = rootScrollBottom(model))) {

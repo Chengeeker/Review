@@ -36,33 +36,43 @@ internal val ReviewRefreshHeight = 70.dp
 fun ReviewRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier,
     failed: Boolean = false, topInset: Dp = LocalContentTop.current, enabled: Boolean = true,
     state: PullToRefreshState = rememberPullToRefreshState(), content: @Composable BoxScope.() -> Unit) {
-    var wasRefreshing by remember { mutableStateOf(false) }
+    var requested by remember(state) { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var updated by remember { mutableStateOf(LocalTime.now()) }
-    LaunchedEffect(isRefreshing) {
-        if (isRefreshing) { wasRefreshing = true; result = null }
-        else if (wasRefreshing) {
-            wasRefreshing = false
-            result = if (failed) "刷新失败" else "刷新成功"
-            if (!failed) updated = LocalTime.now()
+    val latestFailed by rememberUpdatedState(failed)
+    // Only a released drag owns the header. Keep it pinned while a child starts its
+    // request in LaunchedEffect, including a response completed in the same frame.
+    LaunchedEffect(requested, isRefreshing) {
+        if (!requested || isRefreshing) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        result = if (latestFailed) "刷新失败" else "刷新成功"
+        if (!latestFailed) updated = LocalTime.now()
+        requested = false
+    }
+    LaunchedEffect(result) {
+        if (result != null) {
             delay(1000)
             result = null
         }
     }
     val density = LocalDensity.current
     val height = with(density) { ReviewRefreshHeight.toPx() }
-    val armed = state.distanceFraction >= 1f
+    val armed by remember(state) { derivedStateOf { state.distanceFraction >= 1f } }
+    val pulling by remember(state) { derivedStateOf { state.distanceFraction > 0f } }
     val rotation by animateFloatAsState(if (armed) -180f else 0f, tween(200), label = "refresh-arrow")
-    Box(modifier.clipToBounds().pullToRefresh(isRefreshing || result != null, state, enabled = enabled, threshold = ReviewRefreshHeight, onRefresh = hapticClick(onRefresh))) {
+    Box(modifier.clipToBounds().pullToRefresh(requested || result != null, state,
+        enabled = enabled && !isRefreshing, threshold = ReviewRefreshHeight,
+        onRefresh = hapticClick { requested = true; onRefresh() })) {
         Box(Modifier.graphicsLayer { translationY = state.distanceFraction * height }, content = content)
-        if (state.distanceFraction > 0f || isRefreshing || result != null) {
+        if (pulling || requested || result != null) {
             Box(Modifier.fillMaxWidth().padding(top = topInset).height(ReviewRefreshHeight).graphicsLayer {
                 translationY = (state.distanceFraction * height - height).coerceAtMost(0f) / 2f
                 alpha = state.distanceFraction.coerceIn(0f, 1f)
             }, contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-                        AnimatedContent(if (isRefreshing) "loading" else result ?: "arrow", transitionSpec = {
+                        AnimatedContent(if (requested) "loading" else result ?: "arrow", transitionSpec = {
                             (fadeIn(tween(300)) + scaleIn(tween(300))).togetherWith(fadeOut(tween(200)) + scaleOut(tween(200)))
                         }, contentAlignment = Alignment.Center, label = "refresh-state") { phase ->
                             when (phase) {
@@ -74,7 +84,7 @@ fun ReviewRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifi
                     }
                     Spacer(Modifier.width(16.dp))
                     Column {
-                        Text(if (isRefreshing) "正在刷新..." else result ?: if (armed) "释放立即刷新" else "下拉刷新", style = MaterialTheme.typography.titleMedium)
+                        Text(if (requested) "正在刷新..." else result ?: if (armed) "释放立即刷新" else "下拉刷新", style = MaterialTheme.typography.titleMedium)
                         Text("最后更新于 ${updated.format(DateTimeFormatter.ofPattern("H:mm"))}", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                     }
                 }

@@ -59,7 +59,7 @@ jobs:
           --tests '*GalleryOriginalRegionTest'
           --tests '*ContentTest.galleryOriginal*'
           --tests '*ContentTest.commentPhotoPagesAndMediaUseTrustedHighResolutionSources'
-          --tests '*NavigationTest.trends*'
+          --tests '*NavigationTest.trends*' --tests '*OverlayRenderingTest.refresh*' --tests '*NavigationTest.doubleTapRefreshReturnsToNewTopWithoutPullIndicator'
           --tests '*NavigationTest.ownToolbarsReserveTheStatusInsetOnce'
           --tests '*NavigationTest.searchInputResultsAndHistoryRemainSeparatePages'
           --tests '*NavigationTest.searchResultsShowCardsAboveTabsWhenFirstPageArrives'

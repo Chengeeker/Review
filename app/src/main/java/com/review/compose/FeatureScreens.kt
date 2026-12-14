@@ -138,7 +138,7 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     val refresh = rememberPullToRefreshState()
     val top = if (stickyTabs == null) LocalContentTop.current else padding.calculateTopPadding()
     val list: @Composable () -> Unit = {
-        ReviewRefresh(pullEnabled && data.refreshing.value && rows.isNotEmpty(), enabled = pullEnabled,
+        ReviewRefresh(pullEnabled && data.refreshing.value, enabled = pullEnabled && !busy,
             onRefresh = { scope.launch { fetch(true, fromPull = true) } }, failed = error != null, topInset = top, state = refresh) {
             val modifier = Modifier.fillMaxSize()
             LazyColumn(if (largeFeed) modifier.smoothFeedTail(state) else modifier, state, contentPadding = padding) {
