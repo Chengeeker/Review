@@ -61,7 +61,7 @@ fun ProfileSearchScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
                     val data = remember(identity) { PagedContentState<Post>(lucentListState()) }
                     DisposableEffect(data) { onDispose { data.stopObservingPosts?.invoke() } }
                     PagedContent(identity, { model.repository.userPosts(model.sessionCookie, id, it.toInt().coerceAtLeast(1), submitted) }, Post::id,
-                        retained = data, contentPadding = PaddingValues(top = top), showLoadMore = false, loadOnScrollOnly = true,
+                        retained = data, largeFeed = true, contentPadding = PaddingValues(top = top), showLoadMore = false, loadOnScrollOnly = true,
                         header = { if (data.rows.value.isNotEmpty() && !data.refreshing.value) item {
                             Text("包含 \"$submitted\" 的微博 (${data.rows.value.size}${if (data.more.value) "+" else ""})", Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 6.dp), fontSize = 13.sp, fontWeight = reviewWeight(FontWeight.Medium), color = colors.primary)
                         } },

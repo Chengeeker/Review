@@ -216,12 +216,12 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
                         when (section) {
                             0 -> PagedContent("reposts:${post.id}:${model.uid}", {
                                 model.repository.reposts(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
-                            }, Post::id, retained = repostData, contentPadding = listPadding, pullEnabled = false) { PostRow(it, gallery) }
+                            }, Post::id, retained = repostData, largeFeed = true, contentPadding = listPadding, pullEnabled = false) { PostRow(it, gallery) }
                             2 -> PagedContent("likers:${post.id}:${model.uid}", {
                                 model.repository.likers(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
                             }, User::id, retained = likerData, contentPadding = listPadding, pullEnabled = false) { UserRow(it) }
                             else -> PagedContent("comments:${post.id}:${model.uid}", ::loadComments, Comment::id,
-                                retained = commentData, contentPadding = listPadding, pullEnabled = false,
+                                retained = commentData, largeFeed = true, contentPadding = listPadding, pullEnabled = false,
                                 allowEmptyContinuation = sort >= 2, reloadKey = sort to refresh) { comment ->
                                 CommentRow(post, comment, gallery, { reply = it; compose = true }, { parent = comment }, { refresh++ })
                             }

@@ -135,7 +135,7 @@ fun SearchResultsScreen(initial: String, gallery: (List<Media>, Int) -> Unit) {
     }) { top ->
         ReviewRefresh(refreshing, { scope.launch { fetch(refresh = true, fromPull = true) } },
             failed = error != null, topInset = top, enabled = !busy || refreshing, state = refreshState) {
-            LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(top = top, bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize().smoothFeedTail(state), state, contentPadding = PaddingValues(top = top, bottom = 24.dp)) {
                 header?.let { topic -> item("topic-header") { SearchTopicHeader(topic, gallery) } }
                 if (selected == 0) {
                     users.firstOrNull()?.takeIf { it.id != header?.host?.id }?.let { user -> item("matched-user") { DirectSearchUser(user, matched = true) { model.openProfile(user) } } }

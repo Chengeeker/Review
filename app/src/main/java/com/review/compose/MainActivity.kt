@@ -74,7 +74,8 @@ internal fun LoadingRow() { Box(Modifier.fillMaxWidth().padding(24.dp), contentA
 
 @Composable
 internal fun SavedScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
-    LazyColumn(state = rememberLucentListState(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
+    val state = rememberLucentListState()
+    LazyColumn(state = state, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize().smoothFeedTail(state)) {
         item { Text("保存在本机，按账号隔离；最多保留最近 200 条。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (model.bookmarks.isEmpty()) item { EmptyNotice("还没有收藏", "在动态右上角轻点书签，即可保存。") }
         items(model.bookmarks, key = { it.id }) { post -> PostCard(post, true, { model.openPost(post) }, { model.bookmark(post) }, gallery, model::openPost) }

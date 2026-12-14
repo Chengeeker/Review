@@ -57,7 +57,7 @@ fun CommentThreadSheet(post: Post, parent: Comment, gallery: (List<Media>, Int) 
                         val page = if (post.demo) Page(parent.children) else model.repository.commentPage(model.sessionCookie, post, cursor, false, parent)
                         if (cursor == "0" && reload == 0 && revision == initialRevision) mergeThreadPreview(page, parent.children) else page
                     }, Comment::id, empty = { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Text("暂无回复", color = colors.onSurfaceVariant) } },
-                        retained = data, reloadKey = revision to reload,
+                        retained = data, largeFeed = true, reloadKey = revision to reload,
                         loading = {
                             Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)

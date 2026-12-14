@@ -140,7 +140,8 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     val list: @Composable () -> Unit = {
         ReviewRefresh(pullEnabled && data.refreshing.value && rows.isNotEmpty(), enabled = pullEnabled,
             onRefresh = { scope.launch { fetch(true, fromPull = true) } }, failed = error != null, topInset = top, state = refresh) {
-            LazyColumn(Modifier.fillMaxSize(), state, contentPadding = padding) {
+            val modifier = Modifier.fillMaxSize()
+            LazyColumn(if (largeFeed) modifier.smoothFeedTail(state) else modifier, state, contentPadding = padding) {
                 header()
                 if (stickyTabs != null) pageTabsPlaceholder()
                 if (body == null) items(rows, key = itemKey) { row(it) } else body(rows)
@@ -226,7 +227,7 @@ fun FavoritesScreen(gallery: (List<Media>, Int) -> Unit) {
             }
         } else HorizontalPager(pager, Modifier.weight(1f)) { index ->
             val likes = index == 0
-            PagedContent("saved:$likes:${model.uid}", { model.repository.savedPosts(model.sessionCookie, model.uid, it.toInt().coerceAtLeast(1), likes) }, Post::id, retained = states[index], showLoadMore = false,
+            PagedContent("saved:$likes:${model.uid}", { model.repository.savedPosts(model.sessionCookie, model.uid, it.toInt().coerceAtLeast(1), likes) }, Post::id, retained = states[index], largeFeed = true, showLoadMore = false,
                 loading = { Box(Modifier.fillMaxWidth().then(if (states[index].rows.value.isEmpty()) Modifier.fillParentMaxHeight() else Modifier.height(64.dp)), contentAlignment = Alignment.Center) { CircularProgressIndicator() } },
                 empty = { Column(Modifier.fillParentMaxHeight().fillMaxWidth(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(if (likes) Icons.Rounded.FavoriteBorder else Icons.Rounded.StarBorder, null, Modifier.size(54.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f))
@@ -239,7 +240,8 @@ fun FavoritesScreen(gallery: (List<Media>, Int) -> Unit) {
 fun HistoryScreen(gallery: (List<Media>, Int) -> Unit) {
     val model = LocalReview.current
     var clear by remember { mutableStateOf(false) }
-    LazyColumn(state = rememberLucentListState(), contentPadding = PaddingValues(top = LocalContentTop.current)) {
+    val state = rememberLucentListState()
+    LazyColumn(Modifier.smoothFeedTail(state), state = state, contentPadding = PaddingValues(top = LocalContentTop.current)) {
         item { TextButton(onClick = hapticClick { clear = true }) { Text("清空浏览记录") } }
         items(model.history, key = Post::id) { PostRow(it, gallery) }
     }

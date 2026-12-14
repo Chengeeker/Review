@@ -71,7 +71,7 @@ jobs:
           --tests '*NavigationTest.detailCapsules*'
           --tests '*NavigationTest.postMoreMenu*'
           --tests '*NavigationTest.postCopy*'
-          --tests '*PagingStateTest' --tests '*FeedPrefetchTest'
+          --tests '*PagingStateTest' --tests '*FeedPrefetchTest' --tests '*FeedTailTest' --tests '*SyncedNavigationGlassTest.composeBackdropSeparatesDarkMaterialsAndCanSwitchBack'
           --tests '*ContentTest.detailCounts*'
           --tests '*ContentTest.mixedPictures*'
           --tests '*GallerySourceTest.restoredMixedGrid*'
