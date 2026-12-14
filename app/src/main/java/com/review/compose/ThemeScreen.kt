@@ -78,7 +78,7 @@ fun ThemeScreen() {
         Spacer(Modifier.height(16.dp))
         SettingsSection("底部导航") { ThemeToggle("使用悬浮底栏", "", Icons.Outlined.Dock, model.bool("floating", true)) { model.setOption("floating", it) } }
         SettingsSection("显示效果") { ThemeToggle("使用液态玻璃效果", "", Icons.Outlined.BlurOn, model.bool("liquidGlass")) { model.setOption("liquidGlass", it) }
-            if(model.bool("liquidGlass") && model.bool("floating", true)) NavigationGlassChoice(model.bool("translucentNavigationGlass", false), hapticsEnabled = model.bool("haptics", true)) { model.setOption("translucentNavigationGlass", it) }
+            if(model.bool("liquidGlass")) NavigationGlassChoice(model.bool("translucentNavigationGlass", false), hapticsEnabled = model.bool("haptics", true)) { model.setOption("translucentNavigationGlass", it) }
         }
         SettingsSection("应用图标") { Preference("自定义应用图标", Icons.Outlined.AppShortcut, appIconName(model.number("icon", 0f).toInt())) { model.navigate("icons") } }
         SettingsSection("屏幕显示") { Preference("屏幕帧率设置", Icons.Outlined.Speed, refreshModeLabel(model.number("refreshRate", 0f).toInt())) { model.navigate("refreshRate") } }

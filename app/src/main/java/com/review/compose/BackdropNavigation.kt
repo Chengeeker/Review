@@ -30,6 +30,8 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import kotlin.math.roundToInt
+import dev.chengeeker.glass.currentGlass
+import dev.chengeeker.glass.customOptics
 
 // Reuse the page's existing GPU recording; never capture the navigation into its own source.
 internal class NavigationBackdrop(
@@ -64,9 +66,10 @@ internal fun menuGlass(shape: RoundedCornerShape): Modifier? {
     if (!model.bool("liquidGlass")) return null
     val colors = MaterialTheme.colorScheme
     val translucent = model.bool("translucentNavigationGlass")
+    val custom = currentGlass()
     val tint = (if (colors.surface.luminance() < .5f) Color.Black else Color.White)
-        .copy(alpha = if (translucent) .56f else .76f)
-    val radius = if (translucent) 6.dp else 2.dp
+        .copy(alpha = if (custom != null || translucent) .56f else .76f)
+    val radius = custom?.blur?.dp ?: if (translucent) 6.dp else 2.dp
     // Only run the legacy capture loop while the popup is attached, including its exit animation.
     if (android.os.Build.VERSION.SDK_INT < 33) return Modifier.clip(shape).composed {
         frostedBackdrop(tint, panel = true, blur = radius, panelAlpha = tint.alpha, crossWindow = true)
@@ -76,10 +79,11 @@ internal fun menuGlass(shape: RoundedCornerShape): Modifier? {
     return Modifier.drawBackdrop(
         backdrop = source, shape = { shape },
         effects = {
+            if (custom != null) return@drawBackdrop customOptics(custom)
             blur(radius.toPx())
             lens(24.dp.toPx(), 24.dp.toPx())
         },
-        highlight = { Highlight.Default.copy(alpha = .35f) },
+        highlight = if (custom != null) null else ({ Highlight.Default.copy(alpha = .35f) }),
         shadow = null,
         onDrawSurface = { drawRect(tint) },
     )
@@ -128,7 +132,9 @@ internal fun BackdropNavigation(
         }
     }
     val navigationRim = remember { Brush.verticalGradient(listOf(Color.White.copy(alpha = .45f), Color.White.copy(alpha = .12f))) }
-    val tint = navigationGlassTint(sceneColor, dark, translucent)
+    val custom = currentGlass()
+    val clear = translucent || custom != null
+    val tint = navigationGlassTint(sceneColor, dark, clear)
     BoxWithConstraints(modifier) {
         val barWidth = maxWidth - 40.dp
         val barHeight = maxHeight - 30.dp
@@ -149,15 +155,16 @@ internal fun BackdropNavigation(
                         backdrop = source,
                         shape = { RoundedCornerShape(50) },
                         effects = {
+                            if (custom != null) return@drawBackdrop customOptics(custom)
                             blur((if (translucent && !dark) 6f else 2f).dp.toPx())
                             lens(24.dp.toPx(), 24.dp.toPx())
                         },
-                        highlight = { Highlight.Default.copy(alpha = if (dark) .35f else .65f) },
+                        highlight = if (custom != null) null else ({ Highlight.Default.copy(alpha = if (dark) .35f else .65f) }),
                         shadow = null,
                         exportedBackdrop = panel,
                         onDrawSurface = { drawRect(tint) },
                     )
-                    .then(if (dark) Modifier.border(.75.dp, navigationRim, RoundedCornerShape(50)) else Modifier)
+                    .then(if (dark && custom == null) Modifier.border(.75.dp, navigationRim, RoundedCornerShape(50)) else Modifier)
             )
             Box(
                 Modifier.offset { IntOffset(with(density) { left.toPx().roundToInt() }, with(density) { top.toPx().roundToInt() }) }
@@ -166,10 +173,10 @@ internal fun BackdropNavigation(
                     .drawPlainBackdrop(
                         backdrop = panelSource,
                         shape = { RoundedCornerShape(50) },
-                        effects = { blur(6.dp.toPx()) },
+                        effects = { if (custom == null) blur(6.dp.toPx()) },
                         onDrawSurface = {
                             drawRect((if (dark) Color.White else Color.Black).copy(
-                                alpha = if (translucent && !dark) .08f else 38f / 255,
+                                alpha = if (clear && !dark) .08f else 38f / 255,
                             ))
                         },
                     )
@@ -188,9 +195,10 @@ internal fun BackdropNavigation(
                         backdrop = waterSource,
                         shape = { RoundedCornerShape(50) },
                         effects = {
+                            if (custom != null) return@drawBackdrop customOptics(custom, water = pressed)
                             lens(10.dp.toPx() * pressed, 14.dp.toPx() * pressed, chromaticAberration = true)
                         },
-                        highlight = { Highlight.Default.copy(alpha = pressed) },
+                        highlight = if (custom != null) null else ({ Highlight.Default.copy(alpha = pressed) }),
                         shadow = null,
                     )
             )

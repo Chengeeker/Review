@@ -73,7 +73,7 @@ jobs:
           --tests '*NavigationTest.postCopy*'
           --tests '*ContentTest.pollShell*' --tests '*ContentTest.encodedEmoji*' --tests '*ContentTest.detailRetainsVisibleShortLinks*'
           --tests '*ReadingTest.previewsUpgrade*' --tests '*VideoPlayerTest.longPreviewKeepsRealHorizontalDetailWithinTheDecodeBudget'
-          --tests '*PagingStateTest' --tests '*FeedPrefetchTest' --tests '*FeedTailTest' --tests '*SyncedNavigationGlassTest.composeBackdropSeparatesDarkMaterialsAndCanSwitchBack'
+          --tests '*PagingStateTest' --tests '*FeedPrefetchTest' --tests '*FeedTailTest' --tests '*GlassStoreTest' --tests '*UnifiedGlassChoiceTest' --tests '*SyncedNavigationGlassTest.composeBackdropSeparatesDarkMaterialsAndCanSwitchBack'
           --tests '*ContentTest.detailCounts*'
           --tests '*ContentTest.mixedPictures*'
           --tests '*GallerySourceTest.restoredMixedGrid*'

@@ -50,7 +50,7 @@ fun Modifier.frostedBackdrop(color: Color, panel: Boolean = false, blur: Dp = 20
     var legacyImage by remember { mutableStateOf<ImageBitmap?>(null) }
     val capture = remember { LegacyBlurCapture() }
     val active = LocalPageActive.current
-    if (Build.VERSION.SDK_INT < 31 && backdrop != null) LaunchedEffect(backdrop, active) {
+    if (Build.VERSION.SDK_INT < 31 && backdrop != null && blur > 0.dp) LaunchedEffect(backdrop, active, blur) {
         if (!active) return@LaunchedEffect
         var rendered = -1L
         while (true) {
@@ -76,7 +76,9 @@ fun Modifier.frostedBackdrop(color: Color, panel: Boolean = false, blur: Dp = 20
         position = if (screen.isSpecified && backdrop != null && backdrop.screenOrigin.isSpecified)
             screen - backdrop.screenOrigin + backdrop.origin else it.positionInRoot()
     }.clipToBounds().drawWithContent {
-        if (backdrop != null && Build.VERSION.SDK_INT >= 31) {
+        if (backdrop != null && blur == 0.dp) {
+            translate(backdrop.origin.x - position.x, backdrop.origin.y - position.y) { drawLayer(backdrop.layer) }
+        } else if (backdrop != null && Build.VERSION.SDK_INT >= 31) {
             sample.renderEffect = BlurEffect(blur.toPx(), blur.toPx(), TileMode.Clamp)
             sample.record {
                 translate(backdrop.origin.x - position.x, backdrop.origin.y - position.y) { drawLayer(backdrop.layer) }

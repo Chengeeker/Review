@@ -1,5 +1,7 @@
 package com.review.compose
 
+import dev.chengeeker.glass.currentGlass
+import dev.chengeeker.glass.customOptics
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -104,9 +106,11 @@ internal fun Modifier.reviewPageHeader(showBorder: Boolean = true): Modifier {
     val model = LocalReview.current
     val color = MaterialTheme.colorScheme.background
     val backdrop = LocalBackdrop.current
+    val enabled = model.bool("liquidGlass")
     val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: Offset.Zero }, color,
-        model.bool("liquidGlass"), model.bool("translucentNavigationGlass"))
-    return galleryHeader().then(glass ?: Modifier.frostedBackdrop(color, showBorder = showBorder))
+        enabled, model.bool("translucentNavigationGlass"))
+    return galleryHeader().then(glass ?: Modifier.frostedBackdrop(color,
+        blur = if (enabled) currentGlass()?.blur?.dp ?: 20.dp else 20.dp, showBorder = showBorder))
 }
 
 private const val StickyTabsKey = "review-sticky-tabs"
@@ -163,13 +167,15 @@ private fun readingHeaderGlass(
     layer: GraphicsLayer?, origin: () -> Offset, color: Color, enabled: Boolean, translucent: Boolean,
 ): Modifier? {
     if (!enabled || layer == null || Build.VERSION.SDK_INT < 33) return null
+    val custom = currentGlass()
     val source = remember(layer, color) { NavigationBackdrop(layer, origin, color) }
     val tint = (if (color.red + color.green + color.blue < 1.5f) color else Color.White)
-        .copy(alpha = if (translucent) .70f else .92f)
+        .copy(alpha = if (custom != null || translucent) .70f else .92f)
     return Modifier.drawBackdrop(
         backdrop = source,
         shape = { RoundedCornerShape(0.dp) },
         effects = {
+            if (custom != null) return@drawBackdrop customOptics(custom, header = true)
             blur((if (translucent) 6.dp else 2.dp).toPx())
             lens(24.dp.toPx(), 24.dp.toPx())
         },
