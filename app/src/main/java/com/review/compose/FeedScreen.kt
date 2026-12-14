@@ -21,6 +21,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+// Keep reuse and prefetch cost estimates separate for substantially different row trees.
+internal enum class FeedCardType { Text, SingleMedia, MediaGrid, Quote }
+
+internal fun feedCardType(post: Post): FeedCardType = when {
+    post.repost != null -> FeedCardType.Quote
+    post.images.size > 1 -> FeedCardType.MediaGrid
+    post.images.isNotEmpty() -> FeedCardType.SingleMedia
+    else -> FeedCardType.Text
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
@@ -80,7 +90,7 @@ fun FeedScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
         if (!model.feedLoading) { pullRefreshPending = true; model.refreshFeed() }
     }, failed = model.feedError != null) {
         LazyColumn(Modifier.fillMaxSize().testTag("feed-list").smoothFeedTail(state), state, contentPadding = if (model.feed.isEmpty()) PaddingValues(top = LocalContentTop.current) else PaddingValues(top = LocalContentTop.current + 4.dp, bottom = rootScrollBottom(model))) {
-            items(model.feed.filterNot { it.uid in model.blocked }, key = Post::id) { PostRow(it, gallery) }
+            items(model.feed.filterNot { it.uid in model.blocked }, key = Post::id, contentType = ::feedCardType) { PostRow(it, gallery) }
             if (model.feed.isEmpty()) item {
                 Box(Modifier.fillParentMaxHeight().fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     if (model.feedLoading) CircularProgressIndicator()

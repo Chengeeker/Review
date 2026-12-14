@@ -22,7 +22,7 @@ fun needsCardHydration(post: Post): Boolean {
     val vote = listOf("is_vote", "isVote", "hasActionTypeCard", "has_action_type_card").any { data.optString(it) in setOf("1", "true") } ||
         listOf("vote_info", "vote_object", "vote_dynamic").any(data::has) || data.optJSONArray("url_struct").objects().any { it.toString().contains(Regex("vote\\.weibo|投票|vote_object")) }
     val card = data.optJSONArray("url_struct").objects().any { it.optInt("url_type") == 39 || it.optString("card_object_type") == "webpage" }
-    return (parsePoll(data) == null && vote) || (post.images.none { it.video.isNotBlank() && !it.live } && (card || post.source == "微博直播"))
+    return (vote && parsePoll(data) == null) || (post.images.none { it.video.isNotBlank() && !it.live } && (card || post.source == "微博直播"))
 }
 
 internal fun Post.withDetailMedia(source: Post): Post {

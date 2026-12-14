@@ -86,7 +86,8 @@ fun PostBody(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit, q
         if (single != null && native != null && single.sameVideo(native)) NativeVideoPreview(post, single)
         else MediaGrid(post, detail, gallery)
     }
-    if (parsePoll(post.data) != null) { Spacer(Modifier.height(10.dp)); PollCard(post) }
+    val poll = remember(post.raw) { parsePoll(post.data) }
+    if (poll != null) { Spacer(Modifier.height(10.dp)); PollCard(post, poll) }
     if (!quoted) post.repost?.let { quote ->
         Spacer(Modifier.height(10.dp))
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .5f), shape = RoundedCornerShape(if (model.option("cardLayout") == "flat_tile") 6.dp else 16.dp), border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .2f)), modifier = Modifier.fillMaxWidth().reviewClickable { model.openPost(quote) }) {
@@ -109,7 +110,12 @@ fun MediaGrid(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit) 
         val radius = if (rounded) if (columns == 1) 16.dp else 12.dp else 0.dp
         val source = remember(sources, index, media.url, radius) { GalleryOrigin(radius) }
         DisposableEffect(source) { sources[index] = source; onDispose { if (sources[index] === source) sources.remove(index) } }
-        Box(modifier.onGloballyPositioned { source.coordinates = it }.graphicsLayer { alpha = if (source.covered) 0f else 1f }.clip(RoundedCornerShape(radius)).background(if (media.card) Color.White else Color.Transparent).reviewClickable {
+        val corners = RoundedCornerShape(radius)
+        Box(modifier.onGloballyPositioned { source.coordinates = it }.graphicsLayer {
+            shape = corners
+            clip = true
+            alpha = if (source.covered) 0f else 1f
+        }.background(if (media.card) Color.White else Color.Transparent).reviewClickable {
             model.mediaAuthor = post.author
             if (media.article.isNotBlank()) { model.articleSource = post; model.openLink(media.article) }
             else if (openFrom != null && source.anchor() != null && (media.video.isBlank() || media.live)) openFrom(post.images, index, sources)
