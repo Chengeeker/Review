@@ -19,11 +19,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,8 +84,7 @@ fun PostBody(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit, q
         if (single != null && native != null && single.sameVideo(native)) NativeVideoPreview(post, single)
         else MediaGrid(post, detail, gallery)
     }
-    val poll = remember(post.raw) { parsePoll(post.data) }
-    if (poll != null) { Spacer(Modifier.height(10.dp)); PollCard(post, poll) }
+    if (parsePoll(post.data) != null) { Spacer(Modifier.height(10.dp)); PollCard(post) }
     if (!quoted) post.repost?.let { quote ->
         Spacer(Modifier.height(10.dp))
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .5f), shape = RoundedCornerShape(if (model.option("cardLayout") == "flat_tile") 6.dp else 16.dp), border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .2f)), modifier = Modifier.fillMaxWidth().reviewClickable { model.openPost(quote) }) {
@@ -110,7 +107,7 @@ fun MediaGrid(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit) 
         val radius = if (rounded) if (columns == 1) 16.dp else 12.dp else 0.dp
         val source = remember(sources, index, media.url, radius) { GalleryOrigin(radius) }
         DisposableEffect(source) { sources[index] = source; onDispose { if (sources[index] === source) sources.remove(index) } }
-        Box(modifier.onGloballyPositioned { source.coordinates = it }.graphicsLayer { alpha = if (source.covered) 0f else 1f }.clip(RoundedCornerShape(radius)).background(if (media.card) Color.White else Color.Transparent).reviewClickable {
+        Box(modifier.gallerySource(source).clip(RoundedCornerShape(radius)).background(if (media.card) Color.White else Color.Transparent).reviewClickable {
             model.mediaAuthor = post.author
             if (media.article.isNotBlank()) { model.articleSource = post; model.openLink(media.article) }
             else if (openFrom != null && source.anchor() != null && (media.video.isBlank() || media.live)) openFrom(post.images, index, sources)

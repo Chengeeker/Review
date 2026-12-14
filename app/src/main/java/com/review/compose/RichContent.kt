@@ -157,18 +157,8 @@ fun ReviewModel.openNativeLink(url: String, title: String = ""): Boolean {
     return false
 }
 
-private val inlineEmojiToken = Regex("\\[[^\\[\\]\\r\\n]{1,80}]")
-private val richTextToken = Regex("(@[\\w\\u4e00-\\u9fa5-]+)|(#([^#]+)#)|(https?://[^\\s]+)|(\\[[^\\[\\]\\r\\n]{1,80}])")
-
-internal fun mayHaveRichText(value: String): Boolean =
-    '@' in value || '#' in value || '[' in value || "http" in value
-
 @Composable
 fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, linkColor: Color = Color.Unspecified) {
-    if (!mayHaveRichText(value)) {
-        Text(value, modifier, style = style)
-        return
-    }
     val model = LocalReview.current
     val context = LocalContext.current
     val emojis = remember { emojiData ?: context.assets.open("rich_emoji.json").bufferedReader().use { JSONObject(it.readText().removePrefix("\uFEFF")) }.also { emojiData = it } }
@@ -198,7 +188,7 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
         val result = mutableMapOf<String, InlineTextContent>()
         val urls = emojis.getJSONObject("emojiUrlMap")
         val supplied = markup.select("img[alt]").associate { it.attr("alt") to it.attr("src").ifBlank { it.attr("data-src") } }
-        inlineEmojiToken.findAll(value).forEach { match ->
+        Regex("\\[[^\\[\\]\\r\\n]{1,80}]").findAll(value).forEach { match ->
             val url = secureImage(supplied[match.value] ?: urls.optString(match.value))
             if (url.isNotBlank()) {
                 val size = (if (style.fontSize.isSp) style.fontSize.value else 16f) * 1.2f
@@ -210,8 +200,9 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
     val linkWeight = reviewWeight(FontWeight.SemiBold)
     val pulse = reviewPulse()
     val annotated = buildAnnotatedString {
+        val regex = Regex("(@[\\w\\u4e00-\\u9fa5-]+)|(#([^#]+)#)|(https?://[^\\s]+)|(\\[[^\\[\\]\\r\\n]{1,80}])")
         var position = 0
-        for (match in richTextToken.findAll(value)) {
+        for (match in regex.findAll(value)) {
             append(value.substring(position, match.range.first))
             val token = match.value
             if (token in inline) appendInlineContent(token, token)

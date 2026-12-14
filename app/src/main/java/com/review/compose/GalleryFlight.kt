@@ -10,7 +10,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -21,9 +25,13 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -31,7 +39,66 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-internal data class GalleryAnchor(val bounds: Rect, val visible: Rect)
+internal data class GalleryAnchor(val bounds: Rect, val visible: Rect, val obscured: Float = 0f) {
+    val retainedHeight: Float get() = if (obscured > 0f) visible.top - bounds.top else 0f
+
+    // Travel on the full image plane. Reveal the portion above the bar only on the fullscreen
+    // half of the flight. Reversing at any progress must produce exactly the same clip.
+    fun clipTo(destination: Rect, fraction: Float): Rect {
+        val clip = lerp(visible, destination, fraction)
+        if (obscured == 0f) return clip
+        val imageTop = clip.top - obscured * (1f - fraction)
+        val t = (fraction * 2f - 1f).coerceIn(0f, 1f)
+        val edge = visible.top + minOf(0f, destination.top - visible.top) * t * t * (3f - 2f * t)
+        val top = maxOf(imageTop, edge).coerceAtMost(clip.bottom)
+        return Rect(clip.left, top, clip.right, clip.bottom)
+    }
+}
+
+internal fun galleryAnchor(bounds: Rect, visible: Rect, header: Rect?): GalleryAnchor? {
+    if (bounds.isEmpty || visible.isEmpty) return null
+    // Only the page's top overlay can mask the upper edge. Ancestor clipping still applies.
+    if (header == null || header.isEmpty || header.top > visible.top || header.bottom <= visible.top ||
+        header.left >= visible.right || header.right <= visible.left
+    ) return GalleryAnchor(bounds, visible)
+    if (header.bottom >= visible.bottom) return null
+    return GalleryAnchor(bounds, Rect(visible.left, header.bottom, visible.right, visible.bottom),
+        header.bottom - visible.top)
+}
+
+private fun LayoutCoordinates.visibleOnScreen(): Rect? {
+    if (!isAttached) return null
+    val screen = positionOnScreen().takeIf { it.isSpecified } ?: return null
+    return boundsInWindow().translate(screen - positionInWindow())
+}
+
+@Composable
+internal fun Modifier.galleryHeader(): Modifier {
+    val page = LocalBackdrop.current ?: return this
+    // Inside the immersion placement modifier, so a translated bar has its actual screen bounds.
+    return onPlaced { page.galleryHeader = it }
+}
+
+@Composable
+internal fun Modifier.gallerySource(source: GalleryOrigin): Modifier {
+    val page = LocalBackdrop.current
+    return onGloballyPositioned {
+        source.coordinates = it
+        source.page = page
+    }.graphicsLayer {
+        val strip = if (source.covered) source.retainedHeight else 0f
+        alpha = if (source.covered && strip <= 0f) 0f else 1f
+        // Preserve real thumbnail pixels behind translucent glass, without painting them twice.
+        clip = strip > 0f
+        shape = if (strip > 0f) HeaderStrip(strip) else RectangleShape
+    }
+}
+
+private class HeaderStrip(private val height: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rectangle(Rect(0f, 0f, size.width, height.coerceIn(0f, size.height)))
+}
+
 internal data class GalleryPlane(val bitmap: Bitmap, val rect: Rect, val viewport: Rect)
 internal data class GalleryFlight(val source: GalleryOrigin, val anchor: GalleryAnchor, val plane: GalleryPlane)
 
@@ -39,13 +106,15 @@ internal class GalleryOrigin(val radius: Dp, val crop: Boolean = true) {
     var coordinates: LayoutCoordinates? = null
     var bitmap: Bitmap? = null
     var covered by mutableStateOf(false)
+    internal var page: ReviewBackdrop? = null
+    internal var retainedHeight by mutableFloatStateOf(0f)
 
     fun anchor(): GalleryAnchor? {
         val layout = coordinates?.takeIf { it.isAttached } ?: return null
         val screen = layout.positionOnScreen().takeIf { it.isSpecified } ?: return null
         val visible = layout.boundsInWindow().translate(screen - layout.positionInWindow())
-        return GalleryAnchor(Rect(screen, Size(layout.size.width.toFloat(), layout.size.height.toFloat())), visible)
-            .takeUnless { it.visible.isEmpty }
+        val bounds = Rect(screen, Size(layout.size.width.toFloat(), layout.size.height.toFloat()))
+        return galleryAnchor(bounds, visible, page?.galleryHeader?.visibleOnScreen())
     }
 }
 
@@ -74,14 +143,14 @@ internal fun GalleryFlightImage(flight: GalleryFlight, screenOrigin: Offset, pos
     Canvas(Modifier.fillMaxSize()) {
         val fraction = FastOutSlowInEasing.transform(position)
         val source = flight.anchor.bounds.translate(-screenOrigin)
-        val visible = flight.anchor.visible.translate(-screenOrigin)
         val destination = flight.plane.rect.translate(-screenOrigin)
         val viewport = flight.plane.viewport.translate(-screenOrigin)
         val destinationClip = destination.intersect(viewport).takeUnless { it.isEmpty } ?: viewport
         val sourcePlane = galleryImagePlane(source, Size(bitmap.width.toFloat(), bitmap.height.toFloat()), crop = flight.source.crop)
         val image = lerp(sourcePlane, destination, fraction)
         val frame = lerp(source, destinationClip, fraction)
-        val clip = lerp(visible, destinationClip, fraction)
+        val clip = flight.anchor.clipTo(destinationClip.translate(screenOrigin), fraction).translate(-screenOrigin)
+        if (clip.isEmpty) return@Canvas
         val radius = (flight.source.radius.toPx() * (1f - fraction)).coerceAtMost(minOf(frame.width, frame.height) / 2)
         clipRect(clip.left, clip.top, clip.right, clip.bottom) {
             clipPath(Path().apply { addRoundRect(RoundRect(frame, CornerRadius(radius))) }) {

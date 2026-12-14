@@ -27,9 +27,6 @@ data class Poll(val id: String, val title: String, val options: List<PollOption>
 }
 private fun JSONObject.firstString(vararg keys: String) = keys.firstNotNullOfOrNull { key -> opt(key)?.takeIf { it != JSONObject.NULL && it.toString().isNotBlank() }?.toString() }.orEmpty()
 private fun JSONObject.flag(vararg keys: String) = keys.any { opt(it)?.toString() in setOf("true", "1") }
-private val pollObjectKeys = arrayOf("vote_object", "vote_info", "voteInfo", "vote", "poll_info", "pollInfo", "poll")
-private val pollType = Regex("vote|poll", RegexOption.IGNORE_CASE)
-
 fun parsePoll(status: JSONObject, fallbackId: String = ""): Poll? {
     fun candidate(value: JSONObject, parent: JSONObject): Poll? {
         val raw = listOf("options", "vote_options", "vote_option", "vote_option_list", "option_list", "vote_list", "items").firstNotNullOfOrNull { value.optJSONArray(it) ?: (value.opt(it) as? String)?.let { json -> runCatching { JSONArray(json) }.getOrNull() } } ?: return null
@@ -60,9 +57,9 @@ fun parsePoll(status: JSONObject, fallbackId: String = ""): Poll? {
     fun visit(value: Any?, depth: Int): Poll? {
         if (depth > 12) return null
         if (value is JSONObject) {
-            for (key in pollObjectKeys) value.optJSONObject(key)?.let { candidate(it, value)?.let { poll -> return poll } }
+            for (key in listOf("vote_object", "vote_info", "voteInfo", "vote", "poll_info", "pollInfo", "poll")) value.optJSONObject(key)?.let { candidate(it, value)?.let { poll -> return poll } }
             if (value === status && fallbackId.isNotBlank()) candidate(value, value)?.let { return it }
-            if ((value.has("type") || value.has("object_type")) && pollType.containsMatchIn(value.firstString("type", "object_type"))) candidate(value, value)?.let { return it }
+            if (value.firstString("type", "object_type").contains(Regex("vote|poll", RegexOption.IGNORE_CASE))) candidate(value, value)?.let { return it }
             for (key in value.keys()) if (key != "retweeted_status") visit(value.opt(key), depth + 1)?.let { return it }
         } else if (value is JSONArray) for (i in 0 until value.length()) visit(value.opt(i), depth + 1)?.let { return it }
         return null
@@ -79,8 +76,9 @@ suspend fun Repository.pollResult(cookie: String, post: Post, id: String): Poll 
 }
 
 @Composable
-fun PollCard(post: Post, initial: Poll) {
+fun PollCard(post: Post) {
     val model = LocalReview.current
+    val initial = remember(post.raw) { parsePoll(post.data) } ?: return
     var poll by remember(post.id, initial) { mutableStateOf(initial) }
     var all by remember(post.id) { mutableStateOf(false) }
     var show by remember(post.id) { mutableStateOf(false) }

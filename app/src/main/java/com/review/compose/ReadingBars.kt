@@ -106,7 +106,7 @@ internal fun Modifier.reviewPageHeader(showBorder: Boolean = true): Modifier {
     val backdrop = LocalBackdrop.current
     val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: Offset.Zero }, color,
         model.bool("liquidGlass"), model.bool("translucentNavigationGlass"))
-    return then(glass ?: Modifier.frostedBackdrop(color, showBorder = showBorder))
+    return galleryHeader().then(glass ?: Modifier.frostedBackdrop(color, showBorder = showBorder))
 }
 
 private const val StickyTabsKey = "review-sticky-tabs"

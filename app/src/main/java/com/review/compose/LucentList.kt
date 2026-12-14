@@ -30,11 +30,6 @@ internal fun lucentListState(): LazyListState = LazyListState(prefetchStrategy =
 internal fun deferFeedPrefetch(delta: Float, distance: Int): Boolean =
     abs(delta) <= 2f && distance > 32
 
-// Do not spend an idle frame measuring a distant card that a decaying fling may never reach.
-// The 32px floor protects slow edge crossings. Recheck on each scroll without predicting time.
-internal fun withinFeedPrefetchRange(delta: Float, distance: Int): Boolean =
-    distance <= maxOf(32f, 12f * abs(delta))
-
 private class FeedPrefetch : LazyListPrefetchStrategy by LazyListPrefetchStrategy() {
     private class Request(val index: Int, val forward: Boolean) {
         var handle: LazyLayoutPrefetchState.PrefetchHandle? = null
@@ -74,8 +69,6 @@ private class FeedPrefetch : LazyListPrefetchStrategy by LazyListPrefetchStrateg
             if (current?.measured == false) clear()
             return
         }
-        // A small velocity change must not cancel work that has already started.
-        if (current == null && !withinFeedPrefetchRange(delta, distance)) return
         val request = current ?: Request(index, forward).also { next ->
             current = next
             next.handle = schedulePrefetch(index) { next.measured = true }

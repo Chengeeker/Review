@@ -23,8 +23,6 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
@@ -172,7 +170,7 @@ fun ArticleScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
                         val origin = remember(block.image, mediaIndex) { GalleryOrigin(14.dp, crop = false) }
                         DisposableEffect(origin) { origins[mediaIndex] = origin; onDispose { if (origins[mediaIndex] === origin) origins.remove(mediaIndex) } }
                         ArticleImage(block.image, block.caption.ifBlank { "文章图片" }, block.ratio,
-                            modifier = Modifier.onGloballyPositioned { origin.coordinates = it }.graphicsLayer { alpha = if (origin.covered) 0f else 1f },
+                            modifier = Modifier.gallerySource(origin),
                             onBitmap = { origin.bitmap = it }) {
                             model.mediaAuthor = document.author
                             if (openFrom != null && origin.anchor() != null) openFrom(media, mediaIndex, origins) else gallery(media, mediaIndex)
