@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -43,7 +42,7 @@ import kotlinx.coroutines.launch
 
 val LocalReview = staticCompositionLocalOf<ReviewModel> { error("Missing app model") }
 
-class PagedContentState<T> {
+class PagedContentState<T>(val scroll: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.LazyListState()) {
     val rows = mutableStateOf<List<T>>(emptyList())
     val cursor = mutableStateOf("0")
     val more = mutableStateOf(true)
@@ -56,7 +55,6 @@ class PagedContentState<T> {
     internal var retryRefresh = true
     internal var retryFromPull = false
     internal var stopObservingPosts: (() -> Unit)? = null
-    val scroll = androidx.compose.foundation.lazy.LazyListState()
 }
 
 @Composable
@@ -67,9 +65,10 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     contentPadding: PaddingValues? = null, allowEmptyContinuation: Boolean = false, pullEnabled: Boolean = true,
     reloadKey: Any? = null, endOfList: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null,
     stickyTabs: (@Composable () -> Unit)? = null, stickyTopBar: @Composable () -> Unit = {},
+    largeFeed: Boolean = false,
     row: @Composable (T) -> Unit) {
     val scope = rememberCoroutineScope()
-    val data = retained ?: remember(identity) { PagedContentState<T>() }
+    val data = retained ?: remember(identity, largeFeed) { if (largeFeed) PagedContentState<T>(lucentListState()) else PagedContentState<T>() }
     val model = LocalReview.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(model, data, lifecycle) {
@@ -214,7 +213,7 @@ fun FavoritesScreen(gallery: (List<Media>, Int) -> Unit) {
     val model = LocalReview.current
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
-    val states = remember(model.uid) { List(2) { PagedContentState<Post>() } }
+    val states = remember(model.uid) { List(2) { PagedContentState<Post>(lucentListState()) } }
     DisposableEffect(states) { onDispose { states.forEach { it.stopObservingPosts?.invoke() } } }
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(pager.currentPage, containerColor = Color.Transparent, divider = {}) { listOf("我的赞", "我的收藏").forEachIndexed { i, title -> Tab(pager.currentPage == i, hapticClick { scope.launch { pager.animateScrollToPage(i) } }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -240,7 +239,7 @@ fun FavoritesScreen(gallery: (List<Media>, Int) -> Unit) {
 fun HistoryScreen(gallery: (List<Media>, Int) -> Unit) {
     val model = LocalReview.current
     var clear by remember { mutableStateOf(false) }
-    LazyColumn(contentPadding = PaddingValues(top = LocalContentTop.current)) {
+    LazyColumn(state = rememberLucentListState(), contentPadding = PaddingValues(top = LocalContentTop.current)) {
         item { TextButton(onClick = hapticClick { clear = true }) { Text("清空浏览记录") } }
         items(model.history, key = Post::id) { PostRow(it, gallery) }
     }

@@ -51,7 +51,7 @@ fun TopicSearchScreen(id: String, title: String, gallery: (List<Media>, Int) -> 
             CompositionLocalProvider(LocalContentTop provides padding.calculateTopPadding()) {
                 PagedContent("topicSearch:$id:$submitted:$revision:${model.uid}", { cursor ->
                     if (submitted.isBlank() || model.demo) Page(emptyList()) else model.repository.globalSearch(model.sessionCookie, submitted, cursor.toInt().coerceAtLeast(1), id, title)
-                }, Post::id, header = { item { Text("仅搜索「$title」内的帖子", Modifier.padding(16.dp)) } }, empty = {
+                }, Post::id, largeFeed = true, header = { item { Text("仅搜索「$title」内的帖子", Modifier.padding(16.dp)) } }, empty = {
                     if (submitted.isNotBlank()) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Text("暂无匹配帖子") }
                 }) { PostRow(it, gallery) }
             }

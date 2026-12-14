@@ -247,7 +247,7 @@ fun TopicScreen(requestedId: String, gallery: (List<Media>, Int) -> Unit, route:
             }
             }
         }
-    }, retained = feeds.getOrPut(channel) { PagedContentState() },
+    }, retained = feeds.getOrPut(channel) { PagedContentState(lucentListState()) },
         contentPadding = PaddingValues(top = top, bottom = 24.dp), stickyTopBar = topBar, stickyTabs = {
         PrimaryScrollableTabRow(channels.indexOfFirst { it.second == channel }.coerceAtLeast(0), minTabWidth = 0.dp,
             edgePadding = 0.dp, containerColor = Color.Transparent, divider = {}) {

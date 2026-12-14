@@ -67,7 +67,7 @@ fun SearchResultsScreen(initial: String, gallery: (List<Media>, Int) -> Unit) {
     var retryFromPull by remember(submitted, revision) { mutableStateOf(false) }
     val currentIdentity by rememberUpdatedState(submitted to revision)
     val scope = rememberCoroutineScope()
-    val state = rememberLazyListState()
+    val state = rememberLucentListState()
     suspend fun fetch(refresh: Boolean = false, fromPull: Boolean = false) {
         if (busy) return
         val identity = submitted to revision

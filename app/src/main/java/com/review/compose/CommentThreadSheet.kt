@@ -34,7 +34,7 @@ fun CommentThreadSheet(post: Post, parent: Comment, gallery: (List<Media>, Int) 
     val colors = MaterialTheme.colorScheme
     var reload by remember(parent.id) { mutableIntStateOf(0) }
     val initialRevision = remember(parent.id) { revision }
-    val data = remember(parent.id, model.uid) { PagedContentState<Comment>().apply { rows.value = parent.children } }
+    val data = remember(parent.id, model.uid) { PagedContentState<Comment>(lucentListState()).apply { rows.value = parent.children } }
     DisposableEffect(data) { onDispose { data.stopObservingPosts?.invoke() } }
     ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), dragHandle = null, containerColor = colors.surface, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         // A reply's menu belongs to this sheet, not the article behind it.

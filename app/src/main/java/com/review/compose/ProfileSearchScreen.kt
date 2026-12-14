@@ -58,7 +58,7 @@ fun ProfileSearchScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
                         Spacer(Modifier.height(16.dp)); Text("输入关键词，检索 @$name 的微博", fontSize = 14.5.sp, color = colors.onSurfaceVariant)
                     }
                 } else {
-                    val data = remember(identity) { PagedContentState<Post>() }
+                    val data = remember(identity) { PagedContentState<Post>(lucentListState()) }
                     DisposableEffect(data) { onDispose { data.stopObservingPosts?.invoke() } }
                     PagedContent(identity, { model.repository.userPosts(model.sessionCookie, id, it.toInt().coerceAtLeast(1), submitted) }, Post::id,
                         retained = data, contentPadding = PaddingValues(top = top), showLoadMore = false, loadOnScrollOnly = true,

@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PeopleOutline
 import androidx.compose.material.icons.rounded.Inbox
@@ -25,7 +24,7 @@ import androidx.compose.ui.unit.sp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
-    val state = rememberLazyListState()
+    val state = rememberLucentListState()
     var savedPosition by remember(model.uid, model.group.id) { mutableStateOf<Pair<Int, Int>?>(null) }
     var pullRefreshPending by remember(model.uid, model.group.id) { mutableStateOf(false) }
     var topRefreshPending by remember(model.uid, model.group.id) { mutableStateOf(false) }

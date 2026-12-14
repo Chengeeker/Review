@@ -126,7 +126,7 @@ fun ProfileScreen(id: String, gallery: (List<Media>, Int) -> Unit) {
             val page = model.repository.userPosts(model.sessionCookie, owner, cursor.toInt().coerceAtLeast(1), feature = feature, longText = false)
             page.copy(items = page.items.filter { matchesProfilePost(it, owner, includeLikes, year, month) })
         }
-    }, Post::id, header = {
+    }, Post::id, largeFeed = true, header = {
         item {
             (user ?: preview)?.let { person ->
                 val avatar = preview?.avatar.orEmpty().ifBlank { person.avatar }

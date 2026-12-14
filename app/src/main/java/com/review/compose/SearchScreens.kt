@@ -40,7 +40,7 @@ fun AdvancedSearchScreen(gallery: (List<Media>, Int) -> Unit) {
     if (model.uid.isBlank()) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("登录后搜索我关注的人的微博", Modifier.reviewClickable { model.navigate("account") }) }; return }
     PagedContent("advanced:$revision:${model.uid}", { cursor ->
         submitted?.let { filter -> model.repository.followingSearch(model.sessionCookie, filter, cursor.toInt().coerceAtLeast(1)).let { total = it.second; it.first } } ?: Page(emptyList())
-    }, Post::id, header = {
+    }, Post::id, largeFeed = true, header = {
         item {
             Column(Modifier.padding(16.dp)) {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("关键词（可留空）") }, singleLine = true)

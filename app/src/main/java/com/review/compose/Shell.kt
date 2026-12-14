@@ -219,7 +219,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                                     "chat" -> ConversationScreen(parts[1], parts[2].toBoolean(), gallery)
                                     "groupInfo" -> GroupInfoScreen(parts[1])
                                     "groupMembers" -> GroupMembersScreen(parts[1])
-                                    "groupPosts" -> PagedContent(route.name, { model.repository.userPosts(model.sessionCookie, parts[1], it.toInt().coerceAtLeast(1)) }, Post::id) { PostRow(it, gallery) }
+                                    "groupPosts" -> PagedContent(route.name, { model.repository.userPosts(model.sessionCookie, parts[1], it.toInt().coerceAtLeast(1)) }, Post::id, largeFeed = true) { PostRow(it, gallery) }
                                 }
                             }
                             }

@@ -110,9 +110,9 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
     var authorFilter by remember(post.id, sort, refresh, model.uid) { mutableStateOf<AuthorCommentFilter?>(null) }
     val initialComment = LocalReviewRoute.current?.initialComment
     val commentData = remember(post.id, model.uid) {
-        PagedContentState<Comment>().apply { rows.value = listOfNotNull(initialComment) }
+        PagedContentState<Comment>(lucentListState()).apply { rows.value = listOfNotNull(initialComment) }
     }
-    val repostData = remember(post.id, model.uid) { PagedContentState<Post>() }
+    val repostData = remember(post.id, model.uid) { PagedContentState<Post>(lucentListState()) }
     val likerData = remember(post.id, model.uid) { PagedContentState<User>() }
     DisposableEffect(commentData) {
         onDispose { listOf(commentData, repostData, likerData).forEach { it.stopObservingPosts?.invoke() } }
