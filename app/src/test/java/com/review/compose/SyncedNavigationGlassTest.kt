@@ -65,7 +65,7 @@ class SyncedNavigationGlassTest {
             val selected = rememberGraphicsLayer()
             Box(Modifier.size(256.dp, 86.dp).testTag("glass")) {
                 Box(Modifier.fillMaxSize().drawWithContent { layer.record { this@drawWithContent.drawContent() }; drawLayer(layer) }.background(Color.Blue))
-                BackdropNavigation(layer, { Offset.Zero }, labels, selected, clear, 0f, pressed, dark, Color.Blue, Modifier.fillMaxSize(), count)
+                BackdropNavigation(layer, { Offset.Zero }, labels, selected, clear, 0f, pressed, dark, if (dark) Color.Black else Color.White, Modifier.fillMaxSize(), count)
             }
         }
         fun sample(name: String): Int {
