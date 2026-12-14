@@ -110,12 +110,7 @@ fun MediaGrid(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit) 
         val radius = if (rounded) if (columns == 1) 16.dp else 12.dp else 0.dp
         val source = remember(sources, index, media.url, radius) { GalleryOrigin(radius) }
         DisposableEffect(source) { sources[index] = source; onDispose { if (sources[index] === source) sources.remove(index) } }
-        val corners = RoundedCornerShape(radius)
-        Box(modifier.onGloballyPositioned { source.coordinates = it }.graphicsLayer {
-            shape = corners
-            clip = true
-            alpha = if (source.covered) 0f else 1f
-        }.background(if (media.card) Color.White else Color.Transparent).reviewClickable {
+        Box(modifier.onGloballyPositioned { source.coordinates = it }.graphicsLayer { alpha = if (source.covered) 0f else 1f }.clip(RoundedCornerShape(radius)).background(if (media.card) Color.White else Color.Transparent).reviewClickable {
             model.mediaAuthor = post.author
             if (media.article.isNotBlank()) { model.articleSource = post; model.openLink(media.article) }
             else if (openFrom != null && source.anchor() != null && (media.video.isBlank() || media.live)) openFrom(post.images, index, sources)

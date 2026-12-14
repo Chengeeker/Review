@@ -12,6 +12,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.text.LocalBackgroundTextMeasurementExecutor
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -21,15 +25,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Keep reuse and prefetch cost estimates separate for substantially different row trees.
-internal enum class FeedCardType { Text, SingleMedia, MediaGrid, Quote }
-
-internal fun feedCardType(post: Post): FeedCardType = when {
-    post.repost != null -> FeedCardType.Quote
-    post.images.size > 1 -> FeedCardType.MediaGrid
-    post.images.isNotEmpty() -> FeedCardType.SingleMedia
-    else -> FeedCardType.Text
-}
+// Compose can warm text metrics before measuring a prefetched card. Keep this speculative
+// work bounded and never run overflow on the UI thread. The worker expires while idle.
+private val feedTextWorker = ThreadPoolExecutor(
+    1, 1, 5L, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(4),
+    { task -> Thread(task, "FeedText").apply { priority = Thread.NORM_PRIORITY - 1 } },
+    ThreadPoolExecutor.DiscardOldestPolicy(),
+).apply { allowCoreThreadTimeOut(true) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,19 +91,21 @@ fun FeedScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit) {
     ReviewRefresh(pullRefreshPending && model.feedRefreshing && model.feed.isNotEmpty(), onRefresh = {
         if (!model.feedLoading) { pullRefreshPending = true; model.refreshFeed() }
     }, failed = model.feedError != null) {
-        LazyColumn(Modifier.fillMaxSize().testTag("feed-list").smoothFeedTail(state), state, contentPadding = if (model.feed.isEmpty()) PaddingValues(top = LocalContentTop.current) else PaddingValues(top = LocalContentTop.current + 4.dp, bottom = rootScrollBottom(model))) {
-            items(model.feed.filterNot { it.uid in model.blocked }, key = Post::id, contentType = ::feedCardType) { PostRow(it, gallery) }
-            if (model.feed.isEmpty()) item {
-                Box(Modifier.fillParentMaxHeight().fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    if (model.feedLoading) CircularProgressIndicator()
-                    else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Inbox, null, Modifier.size(56.dp), tint = colors.onSurfaceVariant.copy(alpha = .5f))
-                        Spacer(Modifier.height(16.dp)); Text(model.feedError ?: "暂无微博内容", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = hapticClick(model::refreshFeed)) { Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("重新加载") }
+        CompositionLocalProvider(LocalBackgroundTextMeasurementExecutor provides feedTextWorker) {
+            LazyColumn(Modifier.fillMaxSize().testTag("feed-list").smoothFeedTail(state), state, contentPadding = if (model.feed.isEmpty()) PaddingValues(top = LocalContentTop.current) else PaddingValues(top = LocalContentTop.current + 4.dp, bottom = rootScrollBottom(model))) {
+                items(model.feed.filterNot { it.uid in model.blocked }, key = Post::id) { PostRow(it, gallery) }
+                if (model.feed.isEmpty()) item {
+                    Box(Modifier.fillParentMaxHeight().fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        if (model.feedLoading) CircularProgressIndicator()
+                        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.Inbox, null, Modifier.size(56.dp), tint = colors.onSurfaceVariant.copy(alpha = .5f))
+                            Spacer(Modifier.height(16.dp)); Text(model.feedError ?: "暂无微博内容", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = hapticClick(model::refreshFeed)) { Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("重新加载") }
+                        }
                     }
-                }
-            } else if (model.feedLoading) item { LoadingRow() }
-            else model.feedError?.let { item { ErrorNotice(it, model::retryFeed) } }
+                } else if (model.feedLoading) item { LoadingRow() }
+                else model.feedError?.let { item { ErrorNotice(it, model::retryFeed) } }
+            }
         }
     }
 }

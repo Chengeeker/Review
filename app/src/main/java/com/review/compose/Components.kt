@@ -55,8 +55,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
-import coil.compose.AsyncImagePainter
-import coil.compose.rememberAsyncImagePainter
+import coil.compose.SubcomposeAsyncImageContent
 import coil.imageLoader
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
@@ -186,48 +185,36 @@ fun MediaImage(media: Media, description: String, modifier: Modifier = Modifier,
         var attempt by remember(media.url) { mutableIntStateOf(0) }
         val context = LocalContext.current
         val model = LocalReview.current
-        val url = remember(media.url, media.gif, media.card) {
-            if (media.gif || media.card) media.url else highQualityPreviewUrl(media.url)
-        }
-        val cookie = model.sessionCookie
-        val cacheKey = remember(url, cookie) { MediaFiles.cacheKey(url, cookie) }
-        val header = remember(url, cookie) { MediaFiles.privateMediaCookie(url, cookie) }
-        val scale = if (fit || media.width <= 0 || media.height <= 0) coil.size.Scale.FIT else coil.size.Scale.FILL
-        val contentScale = if (fit) ContentScale.Fit else ContentScale.Crop
-        val quality = androidx.compose.ui.graphics.FilterQuality.High
         BoxWithConstraints(modifier) {
-            val size = previewDecodeSize(media, constraints.maxWidth.takeIf { it < androidx.compose.ui.unit.Constraints.Infinity } ?: 1080,
-                constraints.maxHeight.takeIf { it < androidx.compose.ui.unit.Constraints.Infinity } ?: 1080, fit)
-            val request = remember(context, url, size, scale, media.card, cacheKey, header) {
-                ImageRequest.Builder(context).data(url).size(size.width, size.height)
-                    .crossfade(!media.card)
-                    .precision(coil.size.Precision.EXACT).scale(scale)
-                    .allowRgb565(false).diskCacheKey(cacheKey)
-                    .memoryCacheKey("preview-v2:" + size.width + "x" + size.height + ":" + cacheKey)
-                    .addHeader("Referer", ApiClient.DESKTOP + "/").addHeader("User-Agent", ApiClient.USER_AGENT)
-                    .apply { if (header.isNotBlank()) addHeader("Cookie", header) }.build()
-            }
-            // The request already has an exact decode size. Avoid another subcomposition per image.
-            key(attempt, request) {
-                val painter = rememberAsyncImagePainter(request, contentScale = contentScale, filterQuality = quality)
-                val state = painter.state
-                val base = backgroundColor ?: if (media.card) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
-                Box(Modifier.fillMaxSize().background(base), contentAlignment = Alignment.Center) {
-                    if (state is AsyncImagePainter.State.Error) {
-                        Box(Modifier.fillMaxSize().reviewClickable(onClickLabel = "重试图片") { attempt++ }, contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Outlined.BrokenImage, null); Text("点击重试", style = MaterialTheme.typography.labelSmall) }
-                        }
-                    } else {
-                        if (!overlay && state is AsyncImagePainter.State.Loading) {
-                            Box(Modifier.fillMaxSize().background(backgroundColor ?: if (media.card) Color.White else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .4f)))
-                        }
-                        Image(painter, description, Modifier.fillMaxSize(), contentScale = contentScale)
-                        if (state is AsyncImagePainter.State.Success) {
-                            SideEffect { (state.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { onBitmap?.invoke(it) } }
-                        }
-                    }
-                }
-            }
+        val size = previewDecodeSize(media, constraints.maxWidth.takeIf { it < androidx.compose.ui.unit.Constraints.Infinity } ?: 1080,
+            constraints.maxHeight.takeIf { it < androidx.compose.ui.unit.Constraints.Infinity } ?: 1080, fit)
+        val url = if (media.gif || media.card) media.url else highQualityPreviewUrl(media.url)
+        val request = remember(url, size, fit, model.sessionCookie) {
+            ImageRequest.Builder(context).data(url).size(size.width, size.height)
+                .crossfade(!media.card) // A composite transition source must contain final pixels, not a loading fade.
+                .precision(coil.size.Precision.EXACT).scale(if (fit || media.width <= 0 || media.height <= 0) coil.size.Scale.FIT else coil.size.Scale.FILL)
+                .allowRgb565(false).diskCacheKey(MediaFiles.cacheKey(url, model.sessionCookie))
+                .memoryCacheKey("preview-v2:${size.width}x${size.height}:${MediaFiles.cacheKey(url, model.sessionCookie)}")
+                .addHeader("Referer", "${ApiClient.DESKTOP}/").addHeader("User-Agent", ApiClient.USER_AGENT).apply {
+                    MediaFiles.privateMediaCookie(url, model.sessionCookie).takeIf(String::isNotBlank)?.let { addHeader("Cookie", it) }
+                }.build()
+        }
+        key(attempt) {
+            SubcomposeAsyncImage(
+                model = request,
+                contentDescription = description, modifier = Modifier.fillMaxSize().background(backgroundColor ?: if (media.card) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer),
+                contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                success = { state ->
+                    SideEffect { (state.result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { onBitmap?.invoke(it) } }
+                    SubcomposeAsyncImageContent()
+                },
+                loading = { if (!overlay) Box(Modifier.fillMaxSize().background(backgroundColor ?: if (media.card) Color.White else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .4f))) },
+                error = { Box(Modifier.fillMaxSize().reviewClickable(onClickLabel = "重试图片") { attempt++ }, contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Outlined.BrokenImage, null); Text("点击重试", style = MaterialTheme.typography.labelSmall) }
+                } },
+            )
+        }
         }
     }
 }
