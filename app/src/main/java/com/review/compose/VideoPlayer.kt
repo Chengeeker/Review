@@ -172,6 +172,7 @@ internal fun VideoPlayerContent(player: Player, media: Media, active: Boolean, c
     BackHandler(fullscreen) { rotate(false) }
     DisposableEffect(activity, window, fullscreen) {
         val wasFullscreen = fullscreen
+        val previousOrientation = activity?.requestedOrientation
         val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         val insets = window?.decorView?.let(androidx.core.view.ViewCompat::getRootWindowInsets)
         val statusVisible = insets?.isVisible(WindowInsetsCompat.Type.statusBars()) != false
@@ -183,7 +184,7 @@ internal fun VideoPlayerContent(player: Player, media: Media, active: Boolean, c
             bars?.hide(WindowInsetsCompat.Type.systemBars())
         }
         onDispose { if (wasFullscreen) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            if (previousOrientation != null) activity?.requestedOrientation = previousOrientation
             if (statusVisible) bars?.show(WindowInsetsCompat.Type.statusBars()) else bars?.hide(WindowInsetsCompat.Type.statusBars())
             if (navVisible) bars?.show(WindowInsetsCompat.Type.navigationBars()) else bars?.hide(WindowInsetsCompat.Type.navigationBars())
             if (behavior != null) bars?.systemBarsBehavior = behavior

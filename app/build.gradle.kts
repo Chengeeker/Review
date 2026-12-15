@@ -17,8 +17,8 @@ android {
         applicationId = "com.review"
         minSdk = 26
         targetSdk = 36
-        versionCode = 316
-        versionName = "3.19.2"
+        versionCode = 317
+        versionName = "3.20.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -51,6 +51,7 @@ dependencies {
     implementation("io.github.kyant0:backdrop:1.0.6")
     implementation("com.github.QWEA0:liquidglass:v2.0.11")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.window:window:1.4.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.android.material:material:1.13.0")

@@ -160,7 +160,15 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
 @Composable
 fun PostRow(post: Post, gallery: (List<Media>, Int) -> Unit) {
     val model = LocalReview.current
-    if (post.uid !in model.blocked) PostCard(post, post.favorited, { model.openPost(post) }, { model.postAction(post, "favorite") }, gallery, model::openPost)
+    val selection = LocalListSelection.current
+    val open: (Post) -> Unit = { next ->
+        if (selection == null || selection.post?.id != next.id) {
+            if (selection != null) model.backFrom(selection)
+            model.openPost(next)
+        }
+    }
+    if (post.uid !in model.blocked) PostCard(post, post.favorited, { open(post) },
+        { model.postAction(post, "favorite") }, gallery, open)
 }
 @Composable
 fun UserRow(user: User) {

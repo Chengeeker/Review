@@ -19,6 +19,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
@@ -99,6 +101,7 @@ internal fun detailCount(count: Int): String {
 fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source: Post? = model.selected) {
     val post = source ?: return
     val active = LocalPageActive.current
+    val pane = LocalInDetailPane.current
     var tab by rememberSaveable(post.id) { mutableIntStateOf(1) }
     var sort by rememberSaveable(post.id) { mutableIntStateOf(0) }
     val hot = sort == 0
@@ -230,16 +233,20 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
                 }
             }
         }
-        CompositionLocalProvider(LocalBackdrop provides backdrop, LocalDensity provides bottomBarDensity) {
-            DetailBottomBar(post, capsuleHeight, Modifier.align(Alignment.BottomCenter), model.actionBusy,
+        if (!pane || !compose) CompositionLocalProvider(LocalBackdrop provides backdrop, LocalDensity provides bottomBarDensity) {
+            DetailBottomBar(post, capsuleHeight, Modifier.align(Alignment.BottomCenter).then(if (pane) Modifier.widthIn(max = 480.dp) else Modifier), model.actionBusy,
                 onWrite = { reply = null; compose = true }, onLike = { model.postAction(post, "like") },
                 onRepost = { model.openRepostDraft(post) }, onComments = { tab = 1; commentsJump++ })
         }
     }
     if (active) parent?.let { root ->
-        CommentThreadSheet(post, root, gallery, { parent = null }, { reply = it; compose = true }, refresh)
+        CommentThreadSheet(post, root, gallery, { parent = null }, { reply = it; if (pane) parent = null; compose = true }, refresh)
     }
-    if (active && compose) CommentEditor(post, reply, { compose = false }, { compose = false; refresh++; model.reloadDetail() })
+    if (active && compose) CommentEditor(post, reply, { compose = false }, {
+        compose = false
+        refresh++
+        if (model.selected?.id == post.id) model.reloadDetail()
+    })
 }
 
 @Composable
@@ -318,7 +325,16 @@ private fun RowScope.DetailAction(icon: ImageVector, label: String, count: Int, 
 @OptIn(ExperimentalLayoutApi::class)
 fun CommentEditor(post: Post, reply: Comment?, close: () -> Unit, sent: () -> Unit) {
     val model = LocalReview.current
-    var text by rememberSaveable(post.id, reply?.id, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val inline = LocalInDetailPane.current
+    val draftKey = post.id to reply?.id
+    var text by rememberSaveable(post.id, reply?.id, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(model.paneDrafts[draftKey].orEmpty()))
+    }
+    fun saveDraft(value: TextFieldValue) {
+        text = value
+        if (value.text.isEmpty()) model.paneDrafts.remove(draftKey)
+        else model.paneDrafts[draftKey] = value.text
+    }
     var emoji by remember { mutableStateOf(false) }
     var emojiDockBottom by remember { mutableIntStateOf(0) }
     val reservedDock = remember { Animatable(0f) }
@@ -351,20 +367,7 @@ fun CommentEditor(post: Post, reply: Comment?, close: () -> Unit, sent: () -> Un
     }
     val canDismiss = !closing && !model.actionBusy
     val scrim = BottomSheetDefaults.ScrimColor
-    ModalBottomSheet(onDismissRequest = dismiss, dragHandle = null, sheetState = sheet,
-        modifier = Modifier.graphicsLayer {
-            // The sheet's anchored offset places it outside this layer's offscreen bounds.
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-            alpha = opening.value * visibleFraction
-            if (imeStart > 0) {
-                val dock = reservedDock.value
-                translationY = maxOf((sheetIme?.getBottom(density) ?: 0).toFloat(), dock) -
-                    maxOf(animatedIme.toFloat(), dock * visibleFraction)
-            }
-        },
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), containerColor = colors.surface,
-        scrimColor = scrim.copy(alpha = scrim.alpha * opening.value * visibleFraction), sheetGesturesEnabled = canDismiss,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = canDismiss, shouldDismissOnClickOutside = canDismiss)) {
+    val editor: @Composable () -> Unit = {
         val focusManager = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val ime = WindowInsets.ime
@@ -375,7 +378,7 @@ fun CommentEditor(post: Post, reply: Comment?, close: () -> Unit, sent: () -> Un
         val closePulse = reviewPulse()
         val window = (view.parent as? DialogWindowProvider)?.window
         SideEffect { sheetIme = ime }
-        if (Build.VERSION.SDK_INT >= 33) DisposableEffect(window) {
+        if (!inline && Build.VERSION.SDK_INT >= 33) DisposableEffect(window) {
             val dispatcher = window?.onBackInvokedDispatcher
             val callback = OnBackInvokedCallback { latestDismiss() }
             dispatcher?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
@@ -412,7 +415,7 @@ fun CommentEditor(post: Post, reply: Comment?, close: () -> Unit, sent: () -> Un
             if (imeStart == 0) {
                 keyboard?.hide()
                 allowSheetHide = true
-                sheet.hide()
+                if (!inline) sheet.hide()
             } else {
                 val controller = if (Build.VERSION.SDK_INT >= 30 && window != null) {
                     requestCommentImeControl(window, view)
@@ -448,7 +451,7 @@ fun CommentEditor(post: Post, reply: Comment?, close: () -> Unit, sent: () -> Un
                 IconButton(onClick = { if (requestClose()) closePulse() }, enabled = canDismiss) { Icon(Icons.Outlined.Close, "关闭", Modifier.size(20.dp)) }
             }
             ReviewDivider()
-            BasicTextField(text, { if (it.text.length <= 10000 && (!emoji || it.text != text.text)) text = it },
+            BasicTextField(text, { if (it.text.length <= 10000 && (!emoji || it.text != text.text)) saveDraft(it) },
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
                     .background(colors.surfaceContainerHighest.copy(alpha = .3f), RoundedCornerShape(12.dp)).padding(12.dp)
                     .focusRequester(focus).onFocusChanged { if (it.isFocused) emoji = false }, minLines = 2, maxLines = 4,
@@ -474,7 +477,7 @@ fun CommentEditor(post: Post, reply: Comment?, close: () -> Unit, sent: () -> Un
                     val submitted = text.text.trim()
                     if (submitted.isEmpty()) model.notice = "请输入评论内容"
                     else if (model.uid.isBlank()) { close(); model.navigate("account") }
-                    else model.mutate { model.repository.writeComment(model.sessionCookie, post.id, submitted, reply?.id); sent(); model.notice = if (reply == null) "评论发表成功！" else "回复发表成功！" }
+                    else model.mutate { model.repository.writeComment(model.sessionCookie, post.id, submitted, reply?.id); model.paneDrafts.remove(draftKey); sent(); model.notice = if (reply == null) "评论发表成功！" else "回复发表成功！" }
                 }, enabled = !model.actionBusy && !closing, shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)) {
                     if (model.actionBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("发送", fontWeight = reviewWeight(FontWeight.Bold))
                 }
@@ -489,14 +492,38 @@ fun CommentEditor(post: Post, reply: Comment?, close: () -> Unit, sent: () -> Un
                     val panel = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
                     layout(panel.width, height) { panel.placeRelative(0, 0) }
                 }) {
-                    EmojiPanel(backspace = { text = text.erasePhrase() }, modifier = Modifier
+                    EmojiPanel(backspace = { saveDraft(text.erasePhrase()) }, modifier = Modifier
                         .wrapContentHeight(Alignment.Top, unbounded = true).height(panelHeight)) { phrase ->
                         val inserted = text.insertPhrase(phrase)
-                        if (inserted.text.length <= 10000) text = inserted
+                        if (inserted.text.length <= 10000) saveDraft(inserted)
                     }
                 }
             }
         }
+    }
+    if (inline) {
+        androidx.activity.compose.BackHandler { dismiss() }
+        Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+            Surface(Modifier.widthIn(max = 680.dp).fillMaxWidth(), color = colors.surface,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), tonalElevation = 3.dp) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { editor() }
+            }
+        }
+    } else {
+    ModalBottomSheet(onDismissRequest = dismiss, dragHandle = null, sheetState = sheet,
+        modifier = Modifier.graphicsLayer {
+            // The sheet's anchored offset places it outside this layer's offscreen bounds.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = opening.value * visibleFraction
+            if (imeStart > 0) {
+                val dock = reservedDock.value
+                translationY = maxOf((sheetIme?.getBottom(density) ?: 0).toFloat(), dock) -
+                    maxOf(animatedIme.toFloat(), dock * visibleFraction)
+            }
+        },
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), containerColor = colors.surface,
+        scrimColor = scrim.copy(alpha = scrim.alpha * opening.value * visibleFraction), sheetGesturesEnabled = canDismiss,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = canDismiss, shouldDismissOnClickOutside = canDismiss)) { editor() }
     }
 }
 

@@ -43,26 +43,32 @@ fun Preference(title: String, icon: ImageVector? = null, subtitle: String = "", 
 }
 @Composable
 fun SettingsScreen(model: ReviewModel) {
+    val selection = LocalListSelection.current
+    fun open(name: String) {
+        if (selection?.name == name) return
+        if (selection != null) model.backFrom(selection)
+        model.navigate(name)
+    }
     var dialog by remember { mutableStateOf("") }
     val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = top + 20.dp, bottom = rootScrollBottom(model))) {
         PreferencesGroup("偏好与功能") {
-            Preference("个性化", Icons.Outlined.Palette) { model.navigate("theme") }
-            Preference("微博样式", Icons.Outlined.Style) { model.navigate("style") }
-            Preference("订阅消息提醒", Icons.Outlined.NotificationsActive) { model.navigate("notifications") }
+            Preference("个性化", Icons.Outlined.Palette) { open("theme") }
+            Preference("微博样式", Icons.Outlined.Style) { open("style") }
+            Preference("订阅消息提醒", Icons.Outlined.NotificationsActive) { open("notifications") }
         }
         PreferencesGroup("存储与备份") {
-            Preference("存储设置", Icons.Outlined.FolderOpen) { model.navigate("storage") }
-            Preference("缓存管理", Icons.Outlined.CleaningServices) { model.navigate("cache") }
-            Preference("WebDAV备份", Icons.Outlined.CloudSync) { model.navigate("backup") }
+            Preference("存储设置", Icons.Outlined.FolderOpen) { open("storage") }
+            Preference("缓存管理", Icons.Outlined.CleaningServices) { open("cache") }
+            Preference("WebDAV备份", Icons.Outlined.CloudSync) { open("backup") }
         }
         PreferencesGroup("账号设置") {
-            if (model.uid.isBlank()) Preference("登录账号", Icons.Outlined.Login) { model.navigate("account") }
+            if (model.uid.isBlank()) Preference("登录账号", Icons.Outlined.Login) { open("account") }
             else {
                 Preference("检测账号凭据有效性", Icons.Outlined.VerifiedUser, "${model.me?.name ?: "已登录用户"} · UID ${model.uid}") {
                     model.mutate { model.checkAccount() }
                 }
-                if (model.sessionCookie.isBlank()) Preference("导入 Cookie", Icons.Outlined.Key) { model.navigate("account") }
+                if (model.sessionCookie.isBlank()) Preference("导入 Cookie", Icons.Outlined.Key) { open("account") }
                 else Preference("导出账号凭据 / Cookie", Icons.Outlined.Key) { dialog = "export" }
                 Preference("退出登录", Icons.Outlined.Logout) { dialog = "logout" }
             }

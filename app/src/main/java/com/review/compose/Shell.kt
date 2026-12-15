@@ -132,7 +132,12 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     ReviewDrawerContent(drawer.isOpen) { target -> scope.launch { drawer.close() }; model.navigate(target) }
                 }
             }) {
-                PageStack(model.routeStack.toList()) { route ->
+                PageStack(model.routeStack.toList(), supportsPane = { page ->
+                    page.name.substringBefore(':') in setOf(
+                        "detail", "article", "theme", "style", "storage", "cache", "refreshRate",
+                        "icons", "notifications", "backup", "history", "favorites", "saved",
+                    )
+                }) { route ->
                     val kind = route.name.substringBefore(':')
                     val root = kind == "root"
                     val feedReading = root && model.tab == 0
@@ -235,12 +240,14 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                             }
                             }
                         }
-                        if (route.name == "root") Box(Modifier.align(Alignment.BottomCenter).readingSlide(bars, top = false)) { ReviewBottomBar(model) }
+                        if (route.name == "root" && (LocalListSelection.current == null ||
+                            WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0))
+                            Box(Modifier.align(Alignment.BottomCenter).readingSlide(bars, top = false)) { ReviewBottomBar(model) }
                         if (route.name == "root" && groupsOpen) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).reviewClickable { groupsOpen = false })
                         AnimatedVisibility(route.name == "root" && groupsOpen, Modifier.padding(top = padding.calculateTopPadding()), enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) { GroupDropdown { groupsOpen = false } }
                     }
                 }
-                if (LocalPageActive.current) PostActions()
+                if (LocalPageActive.current && LocalListSelection.current == null) PostActions()
                 }
                 }
             }
@@ -286,7 +293,11 @@ private fun FeedTopBar(headerInsets: WindowInsets, openDrawer: () -> Unit, group
 }
 @Composable
 private fun ReviewBottomBar(model: ReviewModel) {
-    val select: (Int) -> Unit = model::tapTab
+    val selectedPage = LocalListSelection.current
+    val select: (Int) -> Unit = { index ->
+        if (selectedPage != null) model.backFrom(selectedPage)
+        model.tapTab(index)
+    }
     val icons = listOf(if (model.tab == 0) Icons.Rounded.DynamicFeed else Icons.Outlined.DynamicFeed,
         if (model.tab == 1) Icons.Rounded.LocalFireDepartment else Icons.Outlined.LocalFireDepartment,
         if (model.tab == 2) Icons.Rounded.Settings else Icons.Outlined.Settings)

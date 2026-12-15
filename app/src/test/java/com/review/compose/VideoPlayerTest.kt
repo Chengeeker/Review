@@ -285,6 +285,7 @@ class VideoPlayerTest {
         val previous = compose.activity.window.attributes.screenBrightness
         surface.performTouchInput { swipe(androidx.compose.ui.geometry.Offset(width * .2f, height * .6f), androidx.compose.ui.geometry.Offset(width * .2f, height * .25f), 500) }
         assertTrue(compose.activity.window.attributes.screenBrightness > 0f)
+        val originalOrientation = compose.activity.requestedOrientation
         compose.onNodeWithContentDescription("全屏").performClick()
         compose.waitForIdle()
         assertTrue(fullscreen)
@@ -293,7 +294,7 @@ class VideoPlayerTest {
         compose.waitForIdle()
         assertFalse(fullscreen)
         assertEquals(0, closed)
-        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, compose.activity.requestedOrientation)
+        assertEquals(originalOrientation, compose.activity.requestedOrientation)
         assertEquals(1, backend.sources)
         compose.runOnIdle { mounted = false }
         compose.waitForIdle()

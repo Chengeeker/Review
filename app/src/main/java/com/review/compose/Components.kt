@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -281,7 +282,10 @@ fun PostCard(post: Post, saved: Boolean, onOpen: () -> Unit, onSave: () -> Unit,
     val rounded = layout in listOf("card_rounded", "floating_rounded")
     val floating = layout.startsWith("floating")
     val margin = if (detail || (!rounded && !floating)) Modifier else Modifier.padding(horizontal = if (floating) 10.dp else 8.dp, vertical = if (floating) 6.dp else 4.dp)
-    Surface(color = colors.surfaceContainerLowest, shape = RoundedCornerShape(if (rounded) 22.dp else 0.dp), border = if (layout == "normal" && !detail) BorderStroke(.5.dp, colors.outlineVariant.copy(alpha = .15f)) else null, shadowElevation = if (detail) 0.dp else if (floating) 3.5.dp else if (rounded) 1.dp else 0.dp, modifier = margin.fillMaxWidth()) {
+    val highlighted = !detail && LocalListSelection.current?.post?.id == post.id
+    Surface(color = if (highlighted) colors.secondaryContainer else colors.surfaceContainerLowest,
+        shape = RoundedCornerShape(if (rounded) 22.dp else 0.dp),
+        border = if (highlighted) BorderStroke(2.dp, colors.primary) else if (layout == "normal" && !detail) BorderStroke(.5.dp, colors.outlineVariant.copy(alpha = .15f)) else null, shadowElevation = if (detail) 0.dp else if (floating) 3.5.dp else if (rounded) 1.dp else 0.dp, modifier = margin.fillMaxWidth().then(if (highlighted) Modifier.semantics { selected = true } else Modifier)) {
         Column(Modifier.reviewClickable(enabled = !detail, onClick = onOpen).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 10.dp)) {
             val title = post.data.optJSONObject("title")?.optString("text") ?: post.data.optString("title")
             val visibility = postVisibility(post.data)

@@ -419,6 +419,24 @@ class NavigationTest {
         } finally { field.set(model.repository.api, previous) }
     }
 
+    @Config(qualifiers = "zh-rCN-w1100dp-h760dp-land-mdpi")
+    @Test fun detailCapsulesStayInTheirOwnPaneAndBackRestoresListWidth() {
+        ready()
+        val list = compose.onNodeWithTag("reading-list-pane", useUnmergedTree = true)
+        val home = list.fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("reading-detail-pane", useUnmergedTree = true).assertDoesNotExist()
+        val model = compose.runOnIdle { androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java] }
+        compose.runOnIdle { model.openPost(model.feed.first()) }
+        compose.waitForIdle()
+        val left = list.fetchSemanticsNode().boundsInRoot
+        val right = compose.onNodeWithTag("reading-detail-pane", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(left.width > 0 && left.width < home.width && left.right <= right.left)
+        assertTrue(right.width > 0 && right.right <= home.right)
+        compose.runOnIdle { model.back() }
+        compose.waitForIdle()
+        assertEquals(home.width, list.fetchSemanticsNode().boundsInRoot.width, 1f)
+    }
+
     @Test fun detailCapsulesReplaceCardActionsAndOpenCommentsAndRepostDraft() {
         ready()
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]

@@ -492,6 +492,8 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
             finally { if (epoch == generation && searchGeneration == requestGeneration) searchLoading = false }
         }
     }
+    internal val paneDrafts = mutableMapOf<Pair<String, String?>, String>()
+
     fun openPost(post: Post) {
         navigate("detail", post)
         detailJob?.cancel(); commentJob?.cancel()
@@ -514,7 +516,7 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
         detailLoading = true; detailError = null
         val generation = epoch
         detailJob = viewModelScope.launch {
-            try { val full = repository.detail(cookie, source); if (epoch == generation && selected?.id == source.id) { selected = full; routeStack.lastOrNull()?.post = full } }
+            try { val full = repository.detail(cookie, source); if (epoch == generation && selected?.id == source.id) { selected = full; routeStack.lastOrNull { it.name == "detail" && it.post?.id == source.id }?.post = full } }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { if (epoch == generation && selected?.id == source.id) detailError = e.message ?: "详情加载失败" }
             finally { if (epoch == generation && selected?.id == source.id) detailLoading = false }
@@ -569,6 +571,7 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
         openProfile(user.copy(id = comment.uid, name = comment.author, avatar = comment.avatar))
     }
     private fun resetNavigation() {
+        paneDrafts.clear()
         routeStack.clear(); routeStack.add(ReviewRoute(++routeKey, "root")); screen = "root"; profileUser = null
     }
     fun clearHistory() { history = emptyList(); prefs.edit().remove("history-$scopeKey").apply() }
