@@ -92,13 +92,13 @@ fun PageStack(routes: List<ReviewRoute>, supportsPane: (ReviewRoute) -> Boolean,
                 else { offset.animateTo(1f, tween(220, easing = CubicBezierEasing(.55f, .055f, .675f, .19f))); mounted.remove(route) }
             }
             val page = when {
-                root -> Modifier.width(listWidth).fillMaxHeight().testTag("reading-list-pane")
+                root && panes != null -> Modifier.width(listWidth).fillMaxHeight().clipToBounds().testTag("reading-list-pane")
                 inPane -> Modifier.absoluteOffset {
                     IntOffset((windowWidth - detailWidth * fraction).roundToPx(), 0)
-                }.width(detailWidth).fillMaxHeight().testTag("reading-detail-pane")
+                }.width(detailWidth).fillMaxHeight().clipToBounds().testTag("reading-detail-pane")
                 else -> Modifier.fillMaxSize().graphicsLayer { translationX = offset.value * width * direction }
             }
-            Box(page.align(AbsoluteAlignment.TopLeft).clipToBounds()
+            Box(page.align(AbsoluteAlignment.TopLeft)
                 .then(if (active) Modifier else Modifier.clearAndSetSemantics {})) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides owner, LocalPageActive provides active, LocalReviewRoute provides route,
