@@ -314,6 +314,7 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
                 if (motion.position > 0f || it.source.covered) GalleryFlightImage(it, viewport.topLeft, motion.position)
             }
             val chrome = showControls && !videoFullscreen && !morphing && !closing && dragFraction == 0f
+            val stripSize = currentFilmstripSize(viewport)
             val layoutVideo = layoutItem.video.isNotBlank() && !layoutItem.live
             val thumbnailBottom = if (layoutVideo && videoControlsHeight > 0) with(density) { videoControlsHeight.toDp() } + 8.dp
                 else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 32.dp
@@ -344,9 +345,9 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
                 GalleryGlassButton(Icons.Rounded.Download, "下载", enabled = !saving, busy = saving) { if (item.live) liveSave = true else save(item) }
             }
             if (chrome && MediaFiles.hdr[layoutItem.url] == true) HdrBadge(Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                .padding(end = 16.dp, bottom = if (media.size > 1) 110.dp else 24.dp))
+                .padding(end = 16.dp, bottom = if (media.size > 1) 46.dp + stripSize.height else 24.dp))
             if (chrome && media.size > 1 && !(landscape && layoutVideo)) GalleryThumbnails(media, pager, thumbnails,
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = thumbnailBottom))
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = thumbnailBottom), stripSize = stripSize)
             ReviewToast(saveMessage, saveRevision, MaterialTheme.colorScheme.background.luminance() < .5f) { saveMessage = null }
             if (liveSave) ModalBottomSheet(onDismissRequest = { liveSave = false }, containerColor = Color.Transparent, dragHandle = null,
                 contentWindowInsets = { WindowInsets(0) }, shape = RoundedCornerShape(0.dp)) {
@@ -373,7 +374,8 @@ private fun galleryRatio(media: Media): Float = if (media.width > 0 && media.hei
 
 @Composable
 internal fun GalleryThumbnails(media: List<Media>, pager: androidx.compose.foundation.pager.PagerState,
-    thumbnails: LazyListState, modifier: Modifier) {
+    thumbnails: LazyListState, modifier: Modifier,
+    stripSize: GalleryFilmstripSize = currentFilmstripSize()) {
     val dragged by thumbnails.interactionSource.collectIsDraggedAsState()
     val mainDragged by pager.interactionSource.collectIsDraggedAsState()
     var scrollOwner by remember { mutableIntStateOf(1) }
@@ -383,13 +385,10 @@ internal fun GalleryThumbnails(media: List<Media>, pager: androidx.compose.found
         if (dragged) { scrollOwner = 2; pager.stopScroll() }
         else if (mainDragged) { scrollOwner = 1; thumbnails.stopScroll() }
     }
-    BoxWithConstraints(modifier) {
-        val cell = maxWidth * .16f
-        val density = LocalDensity.current
-        val cellPixels = with(density) { cell.toPx() }
+    GalleryFilmstrip(modifier, stripSize) { cell, cellPixels, padding, stripScale ->
         val decay = rememberSplineBasedDecay<Float>()
         var dragDirection by remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(dragged) {
+        LaunchedEffect(dragged, cellPixels) {
             if (dragged) {
                 dragDirection = 0f
                 var previous: Float? = null
@@ -460,26 +459,26 @@ internal fun GalleryThumbnails(media: List<Media>, pager: androidx.compose.found
             }
         }
         LazyRow(state = thumbnails, flingBehavior = fling, overscrollEffect = null,
-            contentPadding = PaddingValues(horizontal = (maxWidth - cell) / 2),
-            modifier = Modifier.height(64.dp)) {
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize()) {
             items(media.size) { index ->
                 val item = media[index]
                 LaunchedEffect(item.url, item.canHaveHdrBadge) {
                     if (item.canHaveHdrBadge) MediaFiles.probeHdr(item.url)
                 }
                 val selected = pager.currentPage == index
-                val outline = RoundedCornerShape(8.dp)
-                Box(Modifier.width(cell).fillMaxHeight().padding(horizontal = 3.dp, vertical = 2.dp)
-                    .then(if (selected) Modifier.border(2.dp, Color.White, outline) else Modifier)
+                val outline = RoundedCornerShape(8.dp * stripScale)
+                Box(Modifier.width(cell).fillMaxHeight().padding(horizontal = 3.dp * stripScale, vertical = 2.dp * stripScale)
+                    .then(if (selected) Modifier.border(2.dp * stripScale, Color.White, outline) else Modifier)
                     .semantics { this.selected = selected }
                     .reviewClickable { scrollOwner = 1; scope.launch { pager.scrollToPage(index) } }) {
-                    Box(Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp))) {
+                    Box(Modifier.fillMaxSize().padding(2.dp * stripScale).clip(RoundedCornerShape(6.dp * stripScale))) {
                         val image = Modifier.fillMaxSize()
                         if (item.card) WebCardImage(item, "第 ${index + 1} 张图片", image, caption = false)
                         else MediaImage(item.copy(url = item.preview.ifBlank { item.url }), "第 ${index + 1} 张图片", image)
                         if (!selected) Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .5f)))
-                        if (item.video.isNotBlank() && !item.live) Icon(Icons.Outlined.PlayCircle, null, Modifier.align(Alignment.Center).size(20.dp), tint = Color.White)
-                        if (MediaFiles.hasHdrBadge(item)) HdrBadge(Modifier.align(Alignment.BottomEnd).padding(3.dp),
+                        if (item.video.isNotBlank() && !item.live) Icon(Icons.Outlined.PlayCircle, null, Modifier.align(Alignment.Center).size(20.dp * stripScale), tint = Color.White)
+                        if (MediaFiles.hasHdrBadge(item)) HdrBadge(Modifier.align(Alignment.BottomEnd).padding(3.dp * stripScale),
                             description = "第 ${index + 1} 张 HDR 图片", compact = true)
                     }
                 }
