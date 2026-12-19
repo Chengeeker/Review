@@ -76,9 +76,9 @@ fun SettingsScreen(model: ReviewModel) {
         }
         PreferencesGroup("关于与支持") {
             Preference("检查更新", Icons.Outlined.SystemUpdate, onClick = info.check)
-            Preference("关于应用", Icons.Outlined.Info, "版本 ${BuildConfig.VERSION_NAME}") { dialog = "about" }
             Preference("开放源代码许可", Icons.Outlined.Description, onClick = info.licenses)
             Preference("隐私政策", Icons.Outlined.PrivacyTip, onClick = info.privacy)
+            Preference("关于应用", Icons.Outlined.Info, "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）") { dialog = "about" }
         }
     }
     when (dialog) {
