@@ -43,6 +43,7 @@ fun Preference(title: String, icon: ImageVector? = null, subtitle: String = "", 
 }
 @Composable
 fun SettingsScreen(model: ReviewModel) {
+    val info = dev.chengeeker.appinfo.rememberAppInfo()
     val selection = LocalListSelection.current
     fun open(name: String) {
         if (selection?.name == name) return
@@ -73,7 +74,12 @@ fun SettingsScreen(model: ReviewModel) {
                 Preference("退出登录", Icons.Outlined.Logout) { dialog = "logout" }
             }
         }
-        PreferencesGroup("关于与支持") { Preference("关于 Review", Icons.Outlined.Info, "版本 ${BuildConfig.VERSION_NAME}") { dialog = "about" } }
+        PreferencesGroup("关于与支持") {
+            Preference("检查更新", Icons.Outlined.SystemUpdate, onClick = info.check)
+            Preference("关于应用", Icons.Outlined.Info, "版本 ${BuildConfig.VERSION_NAME}") { dialog = "about" }
+            Preference("开放源代码许可", Icons.Outlined.Description, onClick = info.licenses)
+            Preference("隐私政策", Icons.Outlined.PrivacyTip, onClick = info.privacy)
+        }
     }
     when (dialog) {
         "about" -> AboutDialog { dialog = "" }

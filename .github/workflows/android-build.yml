@@ -54,7 +54,7 @@ jobs:
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: >-
-          bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GalleryFilmstripSizeTest' --tests '*NavigationTest.galleryThumbnailBadgesUseSharedHintsWithoutPagingToTheOriginals'
+          bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GalleryFilmstripSizeTest' --tests '*ReleaseSelectionTest' --tests '*NavigationTest.galleryThumbnailBadgesUseSharedHintsWithoutPagingToTheOriginals'
           --tests '*GallerySettlementTest'
           --tests '*GalleryOriginalRegionTest'
           --tests '*ContentTest.galleryOriginal*'
