@@ -43,7 +43,7 @@ fun Preference(title: String, icon: ImageVector? = null, subtitle: String = "", 
 }
 @Composable
 fun SettingsScreen(model: ReviewModel) {
-    val info = dev.chengeeker.appinfo.rememberAppInfo()
+    val info = dev.chengeeker.appinfo.rememberAppInfo(reviewPulse())
     val selection = LocalListSelection.current
     fun open(name: String) {
         if (selection?.name == name) return
