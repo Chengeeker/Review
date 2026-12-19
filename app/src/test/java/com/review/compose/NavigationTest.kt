@@ -1929,7 +1929,9 @@ class NavigationTest {
         compose.onNodeWithText("个性化").performClick()
         compose.onNodeWithText("可预测性返回").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("触感与震动", substring = false).performScrollTo()
-        val motionTop = compose.onNodeWithText("手势与动效", substring = false).fetchSemanticsNode().boundsInRoot.top
+        // Android 14+ shows both predictive-back and timeline gesture groups.
+        val motionTop = compose.onAllNodesWithText("手势与动效", substring = false)
+            .fetchSemanticsNodes().maxOf { it.boundsInRoot.top }
         val hapticsTop = compose.onNodeWithText("触感与震动", substring = false).fetchSemanticsNode().boundsInRoot.top
         assertTrue(motionTop < hapticsTop)
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
