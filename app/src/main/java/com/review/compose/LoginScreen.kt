@@ -57,6 +57,14 @@ fun AccountScreen(model: ReviewModel) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(colors.background).imePadding().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = top + 36.dp, bottom = 24.dp), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().testTag("login-form")) {
+                if (model.preserveWebCookieForNative) {
+                    Text(
+                        "登录当前账号后，原网页 Cookie 将自动转为辅助网页 Cookie，与原生登录共存。",
+                        Modifier.padding(bottom = 16.dp),
+                        fontSize = 13.sp,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
                 if (!sms) {
                     LoginInput(account, { account = it.take(128) }, "手机号、邮箱或微博账号", enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
                     Spacer(Modifier.height(14.dp))

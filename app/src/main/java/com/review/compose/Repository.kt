@@ -204,7 +204,7 @@ class Repository(
             Triple("", "", browserMobile),
             Triple("", desktop, ""),
             Triple("", "", mobile),
-            Triple(legacy.takeIf { desktop.isBlank() && mobile.isBlank() && it != saved }.orEmpty(), "", "")
+            Triple(legacy.takeIf { it != saved }.orEmpty(), "", "")
         )
         for ((unscoped, desktopCandidate, mobileCandidate) in candidates.distinct()) {
             if (unscoped.isBlank() && desktopCandidate.isBlank() && mobileCandidate.isBlank()) continue
@@ -214,7 +214,7 @@ class Repository(
         }
         return null
     }
-    suspend fun feed(cookie: String, cursor: String, page: Int, group: String = "friends", ownerUid: String = ""): Page<Post> {
+    suspend fun feed(cookie: String, cursor: String, page: Int, group: String = "friends", ownerUid: String = "", fallbackCookie: String = ""): Page<Post> {
         val following = group in setOf("friends", "all_follow") || group.startsWith("11000") || group.startsWith("10001")
         val params = buildMap {
             put("page", page.toString()); put("count", "25"); put("trim_user", "0"); put("trim_page_recom", "1"); put("base_app", "0")
@@ -272,7 +272,7 @@ class Repository(
                 else -> "内容服务拒绝原生关注流（-105），OAuth 关注流返回 $code"
             })
         }
-        if (cookie.isBlank() && !hot) {
+        if (cookie.isBlank() && fallbackCookie.isBlank() && !hot) {
             tryOAuthFollowing()?.let { return it }
             if (nativeReadDenied) throw nativeReadFailure()
             if (nativeEmpty) return Page(emptyList())
@@ -285,13 +285,24 @@ class Repository(
             put("refresh", if (page == 1) "0" else if (hot) "3" else "4"); if (cursor != "0") put("max_id", cursor)
         }
         var failure: Exception? = null
-        var response = try { get(path, cookie, desktopParams) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e; null }
-        if (following && page == 1 && response?.optJSONArray("statuses").objects().isEmpty()) {
-            try { response = get("/ajax/feed/unreadfriendstimeline", cookie, desktopParams) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (failure == null) failure = e }
-        }
-        if (following && response?.optJSONArray("statuses").objects().isEmpty() && mobileOnly) {
-            try { val mobile = api.get(ApiClient.MOBILE + "/feed/friends", cookie, params); response = mobile.optJSONObject("data") ?: mobile }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (failure == null) failure = e }
+        var response: JSONObject? = null
+        var activeCookie = cookie
+        val webCookies = listOf(cookie, fallbackCookie).filter(String::isNotBlank).distinct()
+        for (candidate in webCookies) {
+            var attempt = try { get(path, candidate, desktopParams) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failure = e; null }
+            if (following && page == 1 && attempt?.optJSONArray("statuses").objects().isEmpty()) {
+                try { attempt = get("/ajax/feed/unreadfriendstimeline", candidate, desktopParams) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (failure == null) failure = e }
+            }
+            if (following && attempt?.optJSONArray("statuses").objects().isEmpty() && mobileOnly && candidate == cookie) {
+                try { val mobile = api.get(ApiClient.MOBILE + "/feed/friends", candidate, params); attempt = mobile.optJSONObject("data") ?: mobile }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (failure == null) failure = e }
+            }
+            if (attempt?.optJSONArray("statuses") != null) {
+                response = attempt
+                activeCookie = candidate
+                break
+            }
+            if (response == null) response = attempt
         }
         val body = response
         val array = body?.optJSONArray("statuses")
@@ -301,7 +312,7 @@ class Repository(
             if (body == null) throw (failure ?: IOException("时间线暂不可用"))
             throw IOException("内容结构发生变化，请稍后重试")
         }
-        val posts = parsePosts(cookie, array.objects(), longText = false)
+        val posts = parsePosts(activeCookie, array.objects(), longText = false)
         return Page(posts, body.optString("max_id").takeIf { it.isNotBlank() && it != "0" } ?: posts.lastOrNull()?.id ?: "0")
     }
     suspend fun groups(cookie: String): List<FeedGroup> {

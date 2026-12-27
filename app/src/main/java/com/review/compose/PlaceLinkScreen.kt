@@ -1,8 +1,6 @@
 package com.review.compose
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Place
@@ -448,7 +446,6 @@ internal suspend fun Repository.placePosts(
     throw IOException("暂无法读取该地点的帖子列表$suffix")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media>, Int) -> Unit) {
     val model = LocalReview.current
@@ -477,17 +474,6 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
     val checkins = detail?.optLong("checkin_user_num")?.takeIf { it > 0 }
         ?: feedInfo?.optLong("checkin_user_num")?.takeIf { it > 0 }
     val searchableTitle = detail?.optString("title").orEmpty().ifBlank { hint }.ifBlank { cachedPlaceTitle(id) }
-    val openInAppWeb = { model.navigate("browser:${Uri.encode(placeWebUrl(id, model.repository.mobileOnly && auxCookie.isBlank()))}") }
-    val openExternal: () -> Unit = {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(placeWebUrl(id, false))))
-        }.onFailure { model.notice = "未找到可用的浏览器" }
-    }
-    val openWeibo: () -> Unit = {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("sinaweibo://pageinfo?containerid=100101$id")))
-        }.onFailure { model.notice = "未找到微博应用" }
-    }
     PagedContent(
         identity = "place:$id:${model.uid}:${model.demo}:${cookie.isNotBlank()}:${auxCookie.hashCode()}",
         load = { cursor ->
@@ -515,29 +501,12 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
                         }
                         if (address.isNotBlank()) Text(address, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         checkins?.let { Text("$it 人签到", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(
-                                onClick = hapticClick(openInAppWeb),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.height(34.dp),
-                            ) { Text("在网页中查看", fontSize = 12.5.sp) }
+                        if (searchableTitle.isNotBlank()) {
                             OutlinedButton(
-                                onClick = hapticClick(openExternal),
+                                onClick = hapticClick { model.openSearchResults(searchableTitle) },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier.height(34.dp),
-                            ) { Text("外部浏览器", fontSize = 12.5.sp) }
-                            OutlinedButton(
-                                onClick = hapticClick(openWeibo),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.height(34.dp),
-                            ) { Text("微博打开", fontSize = 12.5.sp) }
-                            if (searchableTitle.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = hapticClick { model.openSearchResults(searchableTitle) },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(34.dp),
-                                ) { Text("搜索相关微博", fontSize = 12.5.sp) }
-                            }
+                            ) { Text("搜索相关微博", fontSize = 12.5.sp) }
                         }
                     }
                 }
@@ -551,7 +520,6 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
             ) {
                 Icon(Icons.Outlined.Place, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outlineVariant)
                 Text("该地点暂无公开微博", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = hapticClick(openExternal)) { Text("外部浏览器打开") }
             }
         },
     ) { PostRow(it, gallery) }

@@ -466,6 +466,27 @@ class ReadingTest {
         } catch (e: java.io.IOException) { e }
         assertTrue(auxExpiredErr?.message.orEmpty().contains("已失效"))
 
+        val feedFallbackRepo = sessionRepository { request ->
+            if (request.url.encodedPath == "/ajax/feed/friendstimeline" && request.header("Cookie") == "SUB=aux-web; SUBP=aux-p") {
+                """{"ok":1,"statuses":[{"idstr":"5100000000000123","text_raw":"回退关注流","user":{"idstr":"1","screen_name":"作者"}}]}"""
+            } else """{"ok":0}"""
+        }
+        val fallbackFeed = feedFallbackRepo.feed("", "0", 1, ownerUid = "1", fallbackCookie = "SUB=aux-web; SUBP=aux-p")
+        assertEquals(listOf("5100000000000123"), fallbackFeed.items.map(Post::id))
+
+        val legacyRecoverRepo = sessionRepository { request ->
+            if (request.url.encodedPath == "/ajax/getSpaConfig" && request.header("Cookie") == "SUB=legacy-good") {
+                """{"ok":1,"data":{"uid":"123","isNormal":true,"user":{"idstr":"123"}}}"""
+            } else """{"ok":0}"""
+        }
+        val recovered = legacyRecoverRepo.recoverWebSession(
+            uid = "123",
+            saved = "",
+            savedMobile = false,
+            nativeSession = mapOf("uid" to "123", "desktopCookie" to "SUB=stale-desktop", "cookie" to "SUB=legacy-good"),
+        )
+        assertEquals(VerifiedWebSession("SUB=legacy-good", false, "123"), recovered)
+
         val tabbed = sessionRepository { request ->
             when (request.url.queryParameter("containerid")) {
                 "100101B2094750D66CAAFE419B" -> """{"ok":1,"data":{"pageInfo":{"page_title":"惠州·惠州奥林匹克体育场"},"tabsInfo":{"tabs":[{"title":"动态","tab_type":"feed","containerid":"100101B2094750D66CAAFE419B_-_feed"}]},"cards":[]}}"""

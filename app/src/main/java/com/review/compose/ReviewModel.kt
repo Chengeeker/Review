@@ -40,6 +40,8 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
     val repository = Repository(nativeAuth)
     private var cookie by mutableStateOf("")
     var auxWebCookie by mutableStateOf(""); private set
+    var hasNativeLogin by mutableStateOf(false); private set
+    var preserveWebCookieForNative by mutableStateOf(false); private set
     var restoringWebSession by mutableStateOf(false); private set
     private var epoch = 0
     private var feedJob: Job? = null
@@ -196,15 +198,21 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
     fun updateTextScale(value: Float) { textScale = value.coerceIn(.8f, 1.5f); prefs.edit().putFloat("textScale", textScale).apply() }
     private suspend fun restoreAccount() {
         val storedUid = prefs.getString("uid", "").orEmpty()
-        val (storedCookie, loggedIn, storedAux) = withContext(Dispatchers.IO) {
-            val webCookie = session.load()
-            val nativeSession=nativeAuth.hasNativeSessionFor(storedUid)
-            if(webCookie.isBlank() && !nativeSession)nativeAuth.sessionReadError?.let{error(it)}
+        val (storedCookie, nativeSession, storedAux) = withContext(Dispatchers.IO) {
+            var webReadError: Exception? = null
+            val webCookie = try { session.load() } catch (e: SecretReadFailure) { webReadError = e; "" }
+            val hasNative = nativeAuth.hasNativeSessionFor(storedUid)
+            if (webCookie.isBlank() && !hasNative) {
+                webReadError?.let { throw it }
+                nativeAuth.sessionReadError?.let { error(it) }
+            }
             val aux = runCatching { auxSession.load() }.getOrDefault("")
-            Triple(webCookie, webCookie.isNotBlank() || nativeSession, aux)
+            Triple(webCookie, hasNative, aux)
         }
+        val loggedIn = storedCookie.isNotBlank() || nativeSession
         cookie = storedCookie
         uid = if (loggedIn) storedUid else ""
+        hasNativeLogin = loggedIn && nativeSession
         auxWebCookie = if (loggedIn) storedAux else ""
     }
     suspend fun reloadPreferences(reloadAccount: Boolean = true, preserveNavigation: Boolean = false) {
@@ -282,19 +290,31 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
     } }
     fun login(value: String) {
         if (accountLoading || !ready) return
+        val prevUid = uid
         accountLoading = true; accountError = null
         accountJob = viewModelScope.launch {
             try {
                 val expectedUid = uid.takeIf { it.isNotEmpty() && cookie.isBlank() }
                 val verified = repository.importWebSession(value, expectedUid)
                 commitAccount(verified.cookie, verified.uid, verified.mobileOnly, false, freshLogin = true)
+                val keepNative = withContext(Dispatchers.IO) { nativeAuth.hasNativeSessionFor(verified.uid) }
+                if (prevUid.isNotBlank() && prevUid != verified.uid) {
+                    withContext(NonCancellable + Dispatchers.IO) { runCatching { auxSession.clear() } }
+                    auxWebCookie = ""
+                }
                 cookie = verified.cookie; uid = verified.uid
+                hasNativeLogin = keepNative; preserveWebCookieForNative = false
                 configureWebSession(verified.mobileOnly)
                 changeMode(false)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { accountError = e.message ?: "登录失败，请重试" }
             finally { accountLoading = false }
         }
+    }
+    fun startNativeLoginPreservingWebCookie() {
+        preserveWebCookieForNative = uid.isNotBlank() && !hasNativeLogin && cookie.isNotBlank()
+        accountError = null
+        navigate("account")
     }
     fun saveAuxWebCookie(value: String, popOnSuccess: Boolean = false) {
         if (accountLoading || !ready) return
@@ -334,7 +354,7 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
             try {
                 commitAccount("", "", false, false)
                 withContext(NonCancellable + Dispatchers.IO) { runCatching { auxSession.clear() } }
-                cookie = ""; auxWebCookie = ""; uid = ""; configureWebSession(false)
+                cookie = ""; auxWebCookie = ""; uid = ""; hasNativeLogin = false; preserveWebCookieForNative = false; configureWebSession(false)
                 changeMode(false)
                 runCatching {
                     android.webkit.CookieManager.getInstance().removeAllCookies { android.webkit.CookieManager.getInstance().flush() }
@@ -356,7 +376,18 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
         val feedRequest = feedGeneration
         feedJob = viewModelScope.launch {
             try {
-                val result = repository.feed(cookie, if (refresh) "0" else feedCursor, if (refresh) 1 else feedPage, group.id, ownerUid = uid)
+                var result = try {
+                    repository.feed(cookie, if (refresh) "0" else feedCursor, if (refresh) 1 else feedPage, group.id, ownerUid = uid, fallbackCookie = auxWebCookie)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val msg = e.message.orEmpty()
+                    val sessionFailure = cookie.isBlank() || e is ApiHttpFailure ||
+                        listOf("-105", "10014", "会话", "登录", "拒绝", "暂时无法读取").any { msg.contains(it) }
+                    if (refresh && sessionFailure && messagePoll { recoverCurrentWebSession(8_000) } == true && epoch == generation && feedRequest == feedGeneration) {
+                        repository.feed(cookie, "0", 1, group.id, ownerUid = uid, fallbackCookie = auxWebCookie)
+                    } else throw e
+                }
                 if (epoch != generation || feedRequest != feedGeneration) return@launch
                 if (refresh && result.items.isEmpty() && feed.isNotEmpty()) {
                     feedError = "暂未返回新内容，已保留当前列表"; return@launch
@@ -407,6 +438,10 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
         if (accountLoading) return
         if (sms && (smsChallenge.isBlank() || phone != smsPhone || area != smsArea || !code.matches(Regex("[0-9]{4,12}")))) { accountError = "请先获取当前手机号的验证码并填写"; return }
         if (!sms && (account.isBlank() || account.length > 128 || password.isEmpty() || password.length > 256)) { accountError = "请输入有效的账号和密码"; return }
+        val prevUid = uid
+        val prevCookie = cookie
+        val prevHasNative = hasNativeLogin
+        val migrateWeb = (preserveWebCookieForNative || !prevHasNative) && prevUid.isNotBlank() && prevCookie.isNotBlank()
         accountLoading = true; accountError = null
         accountJob = viewModelScope.launch {
             var failureMessage = "登录请求未完成，请检查网络后重试"
@@ -433,13 +468,25 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
                 val newCookie = web?.cookie.orEmpty()
                 failureMessage = "会话校验已通过，但加密保存失败，请重试"
                 val mobileOnly = web?.mobileOnly == true
+                val migratedAux = migrateWeb && newUid == prevUid && runCatching {
+                    withContext(NonCancellable + Dispatchers.IO) { auxSession.save(prevCookie, recoverUnreadable = true) }
+                    true
+                }.getOrDefault(false)
+                if (prevUid.isNotBlank() && prevUid != newUid) {
+                    withContext(NonCancellable + Dispatchers.IO) { runCatching { auxSession.clear() } }
+                }
                 commitAccount(newCookie, newUid, mobileOnly, true, freshLogin = true)
                 cookie = newCookie; uid = newUid
+                hasNativeLogin = true; preserveWebCookieForNative = false
+                if (migratedAux) auxWebCookie = prevCookie
+                else if (prevUid.isNotBlank() && prevUid != newUid) auxWebCookie = ""
                 configureWebSession(mobileOnly)
                 failureMessage = "已保存登录会话，打开关注流失败，请重新打开应用"
                 changeMode(false)
                 if (newCookie.isBlank() && listOf("cookie", "desktopCookie", "mobileCookie").any { !result[it]?.toString().isNullOrBlank() }) recoverUid = newUid
-                notice = if (recoverUid != null) recoveringNotice else if (newCookie.isBlank()) "登录成功，部分操作仍需网页会话" else "登录成功"
+                notice = if (migratedAux) "已新增原生登录，原网页 Cookie 已自动转为辅助网页 Cookie"
+                    else if (recoverUid != null) recoveringNotice
+                    else if (newCookie.isBlank()) "登录成功，部分操作仍需网页会话" else "登录成功"
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (e: Exception) {
                 accountError = if (!receivedLogin && e is com.review.weiboauth.WeiboApi.ApiFailure) {

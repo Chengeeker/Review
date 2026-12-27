@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CopyAll
 import androidx.compose.material3.*
@@ -72,9 +71,12 @@ fun SettingsScreen(model: ReviewModel) {
                 Preference(
                     "辅助网页 Cookie",
                     Icons.Outlined.Language,
-                    if (model.auxWebCookie.isNotBlank()) "已配置 · 仅用于地点等网页界面（可随时替换）"
-                    else "可选 · 与原生登录共存，用于地点签到页等网页界面",
-                ) { dialog = "auxCookie" }
+                    when {
+                        !model.hasNativeLogin -> "当前已是网页登录 · 点此查看或新增原生登录"
+                        model.auxWebCookie.isNotBlank() -> "已配置 · 仅用于地点等网页界面（可随时替换）"
+                        else -> "可选 · 与原生登录共存，用于地点签到页等网页界面"
+                    },
+                ) { dialog = if (model.hasNativeLogin) "auxCookie" else "webLoginInfo" }
                 if (model.sessionCookie.isBlank()) Preference("导入 Cookie", Icons.Outlined.Key) { open("account") }
                 else Preference("导出账号凭据 / Cookie", Icons.Outlined.Key) { dialog = "export" }
                 Preference("退出登录", Icons.Outlined.Logout) { dialog = "logout" }
@@ -99,6 +101,13 @@ fun SettingsScreen(model: ReviewModel) {
             onWebLogin = { dialog = ""; model.navigate("webLogin:aux") },
             onClear = { model.clearAuxWebCookie(); dialog = "" },
             onDismiss = { dialog = "" },
+        )
+        "webLoginInfo" -> ReviewAlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("当前已是网页登录") },
+            text = { Text("你当前直接使用网页会话登录，无需额外配置辅助网页 Cookie。如需更稳定的长期登录状态，可新增原生登录——登录同一账号成功后，当前网页 Cookie 会自动转为辅助网页 Cookie 与原生登录共存。") },
+            confirmButton = { TextButton(onClick = hapticClick { dialog = ""; model.startNativeLoginPreservingWebCookie() }) { Text("新增原生登录") } },
+            dismissButton = { TextButton(onClick = hapticClick { dialog = "" }) { Text("知道了") } },
         )
         "logout" -> ReviewAlertDialog(onDismissRequest = { dialog = "" }, title = { Text("确认退出登录？") },
             text = { Text("退出登录后将彻底清理本地所有 Cookie、会话凭据及 WebView 状态。") },
@@ -181,10 +190,7 @@ internal fun AccountCredentialsSheet(nickname: String, uid: String, cookie: Stri
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("导出账号凭据 / Cookie", Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                IconButton(onClick = hapticClick(onDismiss)) { Icon(Icons.Rounded.Close, "关闭") }
-            }
+            Text("导出账号凭据 / Cookie", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text("当前账号: ${nickname.ifBlank { "未命名" }} (UID: ${uid.ifBlank { "未知 UID" }})",
                 fontSize = 13.sp, color = colors.primary, fontWeight = FontWeight.Bold)
