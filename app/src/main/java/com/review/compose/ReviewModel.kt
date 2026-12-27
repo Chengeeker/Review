@@ -302,7 +302,7 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
         accountLoading = true; accountError = null
         accountJob = viewModelScope.launch {
             try {
-                val verified = repository.verifyCookie(value, expectedUid = owner.ifBlank { null })
+                val verified = repository.importWebSession(value, expectedUid = owner.ifBlank { null })
                 if (uid != owner) return@launch
                 withContext(NonCancellable + Dispatchers.IO) {
                     auxSession.save(verified.cookie, recoverUnreadable = true)

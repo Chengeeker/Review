@@ -478,12 +478,12 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
         ?: feedInfo?.optLong("checkin_user_num")?.takeIf { it > 0 }
     val searchableTitle = detail?.optString("title").orEmpty().ifBlank { hint }.ifBlank { cachedPlaceTitle(id) }
     val openInAppWeb = { model.navigate("browser:${Uri.encode(placeWebUrl(id, model.repository.mobileOnly && auxCookie.isBlank()))}") }
-    val openExternal = {
+    val openExternal: () -> Unit = {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(placeWebUrl(id, false))))
         }.onFailure { model.notice = "未找到可用的浏览器" }
     }
-    val openWeibo = {
+    val openWeibo: () -> Unit = {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("sinaweibo://pageinfo?containerid=100101$id")))
         }.onFailure { model.notice = "未找到微博应用" }
