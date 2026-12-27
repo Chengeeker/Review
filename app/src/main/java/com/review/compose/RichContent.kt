@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,15 +29,41 @@ private var softbankData: JSONObject? = null
 private val hiddenLinkChars = Regex("[\\u200B\\u200C\\u200D\\uFEFF]")
 private fun richLinkKey(url: String): String = secureImage(url.replace(hiddenLinkChars, "").replace("&amp;", "&").trim())
 private val topicPagePattern = Regex("100808[0-9a-f]{32}", RegexOption.IGNORE_CASE)
+private val placePagePattern = Regex("100101[A-Za-z0-9]{8,48}")
+private val placeIconPattern = Regex("location|checkin|place", RegexOption.IGNORE_CASE)
 private val topicWebHosts = setOf("weibo.com", "www.weibo.com", "weibo.cn", "m.weibo.cn")
 
 internal fun topicPageId(value: String): String? = value.trim().removePrefix("1022:")
     .takeIf(topicPagePattern::matches)
 
+internal fun placePageId(value: String): String? = value.trim().removePrefix("1022:").substringBefore("_-_")
+    .takeIf(placePagePattern::matches)?.removePrefix("100101")
+
 internal fun topicName(value: String): String {
     val title = value.trim().trim('#').trim()
     return (if (title.endsWith("[超话]")) title.removeSuffix("[超话]") else title.removeSuffix("超话")).trim()
 }
+
+private fun placeUrlId(value: String): String? {
+    val uri = Uri.parse(value.trim().replace("&amp;", "&"))
+    if (!uri.isHierarchical || uri.userInfo != null) return null
+    val web = uri.scheme in setOf(null, "https", "http") && uri.host in topicWebHosts
+    val native = uri.scheme == "sinaweibo" && uri.host in setOf("pageinfo", "cardlist")
+    if (!web && !native) return null
+    return sequenceOf(uri.path.orEmpty().takeIf { it.startsWith("/p/") }?.split('/')?.getOrNull(2),
+        uri.getQueryParameter("page_id"), uri.getQueryParameter("pageid"), uri.getQueryParameter("containerid"))
+        .filterNotNull().firstNotNullOfOrNull(::placePageId)
+}
+
+internal fun linkPlaceId(item: JSONObject): String? = sequenceOf("page_id", "oid", "containerid")
+    .firstNotNullOfOrNull { placePageId(item.optString(it)) }
+    ?: sequenceOf("long_url", "ori_url", "h5_target_url", "scheme", "url")
+        .firstNotNullOfOrNull { placeUrlId(item.optString(it)) }
+
+internal fun isPlaceLink(item: JSONObject): Boolean = linkPlaceId(item) != null ||
+    item.optString("card_object_type").equals("place", ignoreCase = true) ||
+    item.optString("object_type").equals("place", ignoreCase = true) ||
+    placeIconPattern.containsMatchIn(item.optString("url_type_pic"))
 
 private fun topicUrlId(value: String): String? {
     val uri = Uri.parse(value.trim().replace("&amp;", "&"))
@@ -130,7 +158,7 @@ internal fun officialWebRoute(url: String): String? {
     if (uri.host !in topicWebHosts) return null
     val container = path.removePrefix("/p/").substringBefore('/').takeIf { path.startsWith("/p/") && it != "index" }
         ?: uri.getQueryParameter("containerid").takeIf { path == "/p/index" }
-    container?.takeIf { Regex("100101[A-Za-z0-9]{8,48}").matches(it) }?.let { return "place:${it.removePrefix("100101")}" }
+    container?.let(::placePageId)?.let { return "place:$it" }
     Regex("^/(?:u|profile)/([1-9][0-9]{0,19})/(follow|fans)$").matchEntire(path)?.let {
         return "relations:${it.groupValues[1]}:${it.groupValues[2] == "follow"}"
     }
@@ -166,8 +194,45 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
     val color = if (linkColor != Color.Unspecified) linkColor else if (model.bool("linkTheme", true)) MaterialTheme.colorScheme.primary else Color(0xFF3366CC)
     val raw = post?.data ?: JSONObject()
     val markup = remember(post?.raw) { Jsoup.parse(raw.optString("text")) }
-    val links = remember(post?.raw) { raw.optJSONArray("url_struct").objects().map { richLinkKey(it.optString("short_url")) to it } }
+    val links = remember(post?.raw) {
+        buildList {
+            for (item in raw.optJSONArray("url_struct").objects()) {
+                for (field in listOf("short_url", "url_ori", "long_url")) {
+                    val key = richLinkKey(item.optString(field))
+                    if (key.isNotBlank()) add(key to item)
+                }
+            }
+            for (tag in raw.optJSONArray("tag_struct").objects()) {
+                if (isPlaceLink(tag)) {
+                    for (field in listOf("short_url", "url_ori")) {
+                        val key = richLinkKey(tag.optString(field))
+                        if (key.isNotBlank()) add(key to tag)
+                    }
+                }
+            }
+        }
+    }
     val topics = remember(post?.raw) { raw.optJSONArray("topic_struct").objects() }
+    val placeLinks = remember(markup) {
+        buildMap {
+            for (anchor in markup.select("a[href]")) {
+                val href = anchor.attr("href").replace(hiddenLinkChars, "").replace("&amp;", "&").trim()
+                val placeId = placeUrlId(href)
+                val hasLocationIcon = anchor.select("img[src]").any { placeIconPattern.containsMatchIn(it.attr("src")) }
+                if (placeId == null && !hasLocationIcon) continue
+                val label = anchor.text().trim().removePrefix("📍").trim()
+                    .takeIf { it.isNotBlank() && richLinkKey(it).isBlank() } ?: continue
+                val target = placeId?.let { "https://weibo.com/p/100101$it" } ?: richLinkKey(href)
+                val entry = label to target
+                val key = richLinkKey(href)
+                if (key.isNotBlank()) putIfAbsent(key, entry)
+                for (icon in anchor.select("img[title]")) {
+                    val short = richLinkKey(icon.attr("title"))
+                    if (Uri.parse(short).host == "t.cn") putIfAbsent(short, entry)
+                }
+            }
+        }
+    }
     val videoLinks = remember(markup) {
         buildMap {
             for (anchor in markup.select("a[href]")) {
@@ -199,6 +264,8 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
     }
     val linkWeight = reviewWeight(FontWeight.SemiBold)
     val pulse = reviewPulse()
+    val placeIconKey = "__review_place_pin__"
+    var hasPlaceIcon = false
     val annotated = buildAnnotatedString {
         val regex = Regex("(@[\\w\\u4e00-\\u9fa5-]+)|(#([^#]+)#)|(https?://[^\\s]+)|(\\[[^\\[\\]\\r\\n]{1,80}])")
         var position = 0
@@ -211,13 +278,21 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
                 val key = if (token.startsWith("http")) richLinkKey(token) else ""
                 val link = key.takeIf(String::isNotBlank)?.let { url -> links.firstOrNull { it.first == url }?.second }
                 val video = videoLinks[key]
-                val title = link?.optString("url_title").orEmpty()
+                val place = placeLinks[key]
+                val linkPlace = link?.takeIf(::isPlaceLink)
+                val placeId = linkPlace?.let(::linkPlaceId) ?: place?.second?.let(::placeUrlId)
+                val isPlace = placeId != null || linkPlace != null || place != null
+                val rawTitle = link?.optString("url_title").orEmpty().ifBlank { link?.optString("tag_name").orEmpty() }
+                val title = if (isPlace) rawTitle.ifBlank { place?.first.orEmpty() }.removePrefix("📍").trim() else rawTitle
                 val display = when {
                     video != null && (title.isBlank() || richLinkKey(title).isNotBlank()) -> video.first
+                    isPlace && title.isNotBlank() -> title
                     title.isNotBlank() -> title
                     else -> token
                 }
                 val hot = link?.optString("url_type") == "2" || (token.startsWith('#') && topics.any { it.optString("topic_title") == token.trim('#') && it.optBoolean("is_hot") })
+                val showPlacePin = isPlace && display.isNotBlank() && richLinkKey(display).isBlank()
+                if (showPlacePin) hasPlaceIcon = true
                 withLink(LinkAnnotation.Clickable(token, TextLinkStyles(SpanStyle(color = if (hot && linkColor == Color.Unspecified) Color(0xFFFF8200) else color, fontWeight = linkWeight, textDecoration = if (linkColor != Color.Unspecified) androidx.compose.ui.text.style.TextDecoration.Underline else null))) {
                     pulse()
                     when {
@@ -234,21 +309,35 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
                         }
                         else -> {
                             val id = link?.let(::linkTopicId)
-                            if (id != null) model.openTopic(JSONObject().put("page_id", id).put("title", topicName(title)))
-                            else {
-                                val target = sequenceOf("long_url", "ori_url", "h5_target_url")
-                                    .firstNotNullOfOrNull { field -> richLinkKey(link?.optString(field).orEmpty()).takeIf(String::isNotBlank) }
-                                model.openLink(video?.second ?: target ?: token, title)
+                            when {
+                                id != null -> model.openTopic(JSONObject().put("page_id", id).put("title", topicName(title)))
+                                placeId != null -> model.navigate("place:$placeId:${Uri.encode(title)}")
+                                else -> {
+                                    val target = sequenceOf("long_url", "ori_url", "h5_target_url")
+                                        .firstNotNullOfOrNull { field -> richLinkKey(link?.optString(field).orEmpty()).takeIf(String::isNotBlank) }
+                                    model.openLink(video?.second ?: place?.second ?: target ?: token, title)
+                                }
                             }
                         }
                     }
-                }) { append(display) }
+                }) {
+                    if (showPlacePin) appendInlineContent(placeIconKey, "📍")
+                    append(display)
+                }
             }
             position = match.range.last + 1
         }
         append(value.substring(position))
     }
-    InlineLinkTargets { Text(annotated, modifier, style = style, inlineContent = inline) }
+    val inlineWithPlace = remember(inline, hasPlaceIcon, style.fontSize, color) {
+        if (!hasPlaceIcon) inline else {
+            val size = (if (style.fontSize.isSp) style.fontSize.value else 16f) * 1.1f
+            inline + (placeIconKey to InlineTextContent(Placeholder(size.sp, size.sp, PlaceholderVerticalAlign.TextCenter)) {
+                Icon(Icons.Outlined.LocationOn, "地点", Modifier.fillMaxSize(), tint = color)
+            })
+        }
+    }
+    InlineLinkTargets { Text(annotated, modifier, style = style, inlineContent = inlineWithPlace) }
 }
 
 @Composable

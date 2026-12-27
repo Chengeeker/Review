@@ -176,6 +176,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                         actions = { if (route.name == "style") TextButton(onClick = hapticClick(model::back)) { Text("确定") }
                             if (route.name == "detail") { IconButton(onClick = hapticClick { model.actionPost = route.post }) { Icon(Icons.Rounded.MoreHoriz, "更多操作") }; Spacer(Modifier.width(4.dp)) }
                             if (route.name.startsWith("article:")) IconButton(onClick = hapticClick { model.navigate("browser:${android.net.Uri.encode("https://weibo.com/ttarticle/p/show?id=${route.name.substringAfter(':')}")}") }) { Icon(Icons.Rounded.Language, "在应用内浏览器打开") }
+                            if (route.name.startsWith("place:")) IconButton(onClick = hapticClick { model.navigate("browser:${android.net.Uri.encode("https://weibo.com/p/100101${route.name.split(':').getOrElse(1) { "" }}")}") }) { Icon(Icons.Rounded.Language, "在应用内浏览器打开") }
                             if (route.name == "messages" && (model.uid.isNotBlank() || model.demo)) IconButton(onClick = hapticClick(model::clearUnreadMessages), enabled = !model.actionBusy) { Icon(Icons.Outlined.CleaningServices, "清除未读消息") }
                             if (route.name.startsWith("chat:")) {
                                 val parts = route.name.split(':'); val group = parts.getOrNull(2) == "true"
@@ -238,7 +239,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                                     "messages" -> MessagesScreen()
                                     "topics" -> TopicsScreen()
                                     "topic" -> TopicScreen(parts.drop(1).joinToString(":"), gallery, route)
-                                    "place" -> PlaceLinkScreen(parts.getOrElse(1) { "" }, android.net.Uri.decode(parts.getOrElse(2) { "" }))
+                                    "place" -> PlaceLinkScreen(parts.getOrElse(1) { "" }, android.net.Uri.decode(parts.getOrElse(2) { "" }), gallery)
                                     "topicSearch" -> TopicSearchScreen(parts[1], android.net.Uri.decode(parts.drop(2).joinToString(":")), gallery)
                                     "notificationsList" -> NotificationList(parts[1], gallery)
                                     "chat" -> ConversationScreen(parts[1], parts[2].toBoolean(), gallery)

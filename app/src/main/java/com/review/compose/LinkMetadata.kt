@@ -52,6 +52,9 @@ fun normalizedLinks(status: JSONObject): List<JSONObject> {
             .put("url_title", first(info.optString("title"), media.optString("display_name"), media.optString("title"), wrapper.optString("display_name")))
             .put("url_type", info.opt("type")).put("card_object_type", type)
             .put("video_cover_url", first(media.optJSONObject("screenshots")?.optString("1"), image?.optString("url"), media.optString("cover_image")))
+        first(entry.optString("page_id"), info.optString("page_id"), wrapper.optString("page_id"), media.optString("page_id")).takeIf(String::isNotBlank)?.let { normalized.put("page_id", it) }
+        first(entry.optString("ori_url"), info.optString("ori_url"), wrapper.optString("scheme"), info.optString("scheme")).takeIf(String::isNotBlank)?.let { normalized.put("ori_url", it) }
+        first(info.optString("url_type_pic"), entry.optString("url_type_pic"), media.optString("url_type_pic")).takeIf(String::isNotBlank)?.let { normalized.put("url_type_pic", it) }
         if (type.lowercase() in setOf("webpage", "article") || articleId(target) != null || info.optString("type") == "39") {
             normalized.put("card_image_url", first(media.optString("pic_url"), image?.optString("url"), media.optString("cover_image")))
                 .put("card_image_width", image?.optInt("width") ?: media.optInt("width"))

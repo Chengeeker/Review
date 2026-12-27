@@ -349,6 +349,45 @@ class ReadingTest {
         assertEquals("深圳", repository.linkedPlace("SUB=active", "8008644030000000000", listOf("深圳市")).optString("title"))
     }
 
+    @Test fun placeLinksParseContainersAndLoadLocationPosts() = runBlocking {
+        assertEquals("B2094750D66CAAFE419B", placePageId("100101B2094750D66CAAFE419B"))
+        assertEquals("B2094750D66CAAFE419B", placePageId("1022:100101B2094750D66CAAFE419B_-_feed"))
+        assertEquals("place:B2094750D66CAAFE419B", officialWebRoute("https://weibo.com/p/100101B2094750D66CAAFE419B"))
+        assertEquals("place:B2094750D66CAAFE419B", officialWebRoute("https://m.weibo.cn/p/index?containerid=100101B2094750D66CAAFE419B"))
+        val linkObj = JSONObject().put("short_url", "http://t.cn/Ryh639r")
+            .put("ori_url", "sinaweibo://pageinfo?containerid=100101B2094750D66CAAFE419B")
+            .put("url_title", "示例地点")
+        assertEquals("B2094750D66CAAFE419B", linkPlaceId(linkObj))
+        assertTrue(isPlaceLink(linkObj))
+
+        val normalized = normalizedLinks(JSONObject("""{"url_objects":[{"url_ori":"http://t.cn/Ryh639r","page_id":"100101B2094750D66CAAFE419B","ori_url":"sinaweibo://pageinfo?containerid=100101B2094750D66CAAFE419B","info":{"title":"示例地点","url_type_pic":"https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_location.png"}}]}""")).single()
+        assertEquals("100101B2094750D66CAAFE419B", normalized.optString("page_id"))
+        assertEquals("B2094750D66CAAFE419B", linkPlaceId(normalized))
+
+        val mobileRepo = sessionRepository { request ->
+            assertEquals("m.weibo.cn", request.url.host)
+            assertEquals("/api/container/getIndex", request.url.encodedPath)
+            assertEquals("100101B2094750D66CAAFE419B", request.url.queryParameter("containerid"))
+            """{"ok":1,"data":{"pageInfo":{"page_title":"示例地点","desc":"北京市朝阳区"},"cards":[{"card_type":9,"mblog":{"idstr":"5100000000000001","text_raw":"打卡","user":{"idstr":"1","screen_name":"旅行者"}}}]}}"""
+        }
+        val mobileResult = mobileRepo.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
+        assertEquals("示例地点", mobileResult.info?.optString("title"))
+        assertEquals(listOf("5100000000000001"), mobileResult.page.items.map(Post::id))
+
+        val desktopFallback = sessionRepository(
+            status = { if (it.url.host == "m.weibo.cn") 432 else 200 },
+            body = { request ->
+                when (request.url.encodedPath) {
+                    "/p/aj/v6/mblog/mbloglist" -> """{"code":"100000","data":"<div mid=\"5100000000000002\"></div>"}"""
+                    "/ajax/statuses/show" -> """{"idstr":"5100000000000002","text_raw":"桌面端地点微博","user":{"idstr":"2","screen_name":"路人"}}"""
+                    else -> """{"ok":0}"""
+                }
+            },
+        )
+        val desktopResult = desktopFallback.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
+        assertEquals(listOf("5100000000000002"), desktopResult.page.items.map(Post::id))
+    }
+
     private fun sessionRepository(status: (Request) -> Int = { 200 }, body: (Request) -> String): Repository {
         val repository = Repository()
         val client = OkHttpClient.Builder().addInterceptor { chain ->

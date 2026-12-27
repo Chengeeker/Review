@@ -118,4 +118,48 @@ class RichTextHitTest {
         assertEquals("Scrolling text must not activate the parent", before, opened)
         assertTrue(scroll.value > 0)
     }
+
+    @Test fun placeShortLinkDisplaysPinAndTitleAndOpensPlaceRoute() {
+        val app = RuntimeEnvironment.getApplication()
+        runCatching { androidx.work.WorkManager.getInstance(app) }.onFailure {
+            androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build())
+        }
+        val model = ReviewModel(app)
+        val raw = org.json.JSONObject("""
+            {
+              "idstr": "5100000000000010",
+              "text_raw": "周末去 http://t.cn/Ryh639r 逛逛",
+              "text": "周末去 <a href=\"http://weibo.com/p/100101B2094750D66CAAFE419B\"><img title=\"http://t.cn/Ryh639r\" src=\"https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_location.png\"/>西湖风景区</a> 逛逛",
+              "url_struct": [
+                {
+                  "short_url": "http://t.cn/Ryh639r",
+                  "ori_url": "sinaweibo://pageinfo?containerid=100101B2094750D66CAAFE419B",
+                  "page_id": "100101B2094750D66CAAFE419B",
+                  "url_title": "西湖风景区",
+                  "url_type_pic": "https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_location.png"
+                }
+              ]
+            }
+        """.trimIndent())
+        val post = parsePost(raw)
+        compose.setContent {
+            CompositionLocalProvider(LocalReview provides model) {
+                ReviewTheme(false) {
+                    Surface {
+                        RichText(post.text, post, style = TextStyle(fontSize = 16.sp, lineHeight = 22.sp))
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("t.cn/Ryh639r", substring = true).assertDoesNotExist()
+        val node = compose.onNodeWithText("西湖风景区", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("地点", useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        val range = layout.layoutInput.text.getLinkAnnotations(0, layout.layoutInput.text.length).single()
+        node.performTouchInput { click(layout.getBoundingBox(range.end - 1).center) }
+        assertTrue("expected place route, got ${model.screen}",
+            model.screen.startsWith("place:B2094750D66CAAFE419B:"))
+    }
 }
