@@ -105,6 +105,69 @@ class SyncedNavigationGlassTest {
         compose.runOnUiThread { clear = true }
         assertTrue(AndroidColor.red(light) > AndroidColor.red(sample("light-translucent")) + 60)
     }
+
+    @Test
+    fun groupDropdownSharesContinuousLiquidGlassWithTopBar() {
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[ReviewModel::class.java]
+        compose.setContent {
+            val layer = rememberGraphicsLayer()
+            val backdrop = remember(layer) { ReviewBackdrop(layer) }
+            CompositionLocalProvider(LocalReview provides model, LocalBackdrop provides backdrop) {
+                ReviewTheme(dark = true) {
+                    Box(Modifier.fillMaxSize().testTag("root")) {
+                        Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(Color.Blue))
+                        Column(
+                            Modifier.fillMaxWidth().testTag("header").reviewPageHeader(
+                                showBorder = false,
+                                panel = true,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                            ),
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(56.dp).testTag("topbar"))
+                            GroupDropdown {}
+                        }
+                    }
+                }
+            }
+        }
+        fun sample(name: String): Triple<Int, Int, Int> {
+            compose.waitForIdle()
+            val header = compose.onNodeWithTag("header").fetchSemanticsNode().boundsInRoot
+            val topBar = compose.onNodeWithTag("topbar").fetchSemanticsNode().boundsInRoot
+            return compose.runOnUiThread {
+                val view = compose.activity.findViewById<View>(android.R.id.content)
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(canvas, "setHwFeaturesInSwModeEnabled",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true))
+                view.draw(canvas)
+                java.io.File("build/parity/group-glass-$name.png").apply { parentFile.mkdirs() }.outputStream().use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                val x = (header.width / 2f).toInt()
+                val seam = topBar.bottom.toInt()
+                val above = bitmap.getPixel(x, seam - 2)
+                val below = bitmap.getPixel(x, seam + 2)
+                val corner = bitmap.getPixel(header.left.toInt() + 1, header.bottom.toInt() - 2)
+                bitmap.recycle()
+                Triple(above, below, corner)
+            }
+        }
+        compose.runOnIdle { model.setOption("liquidGlass", true); model.setOption("translucentNavigationGlass", false) }
+        val (frostedTop, frostedDrop, frostedCorner) = sample("frosted")
+        assertEquals("frosted glass must stay continuous across top bar and group panel", frostedTop, frostedDrop)
+        assertTrue("bottom corner must remain rounded", AndroidColor.blue(frostedCorner) > 220)
+        compose.runOnIdle { model.setOption("translucentNavigationGlass", true) }
+        val (classicTop, classicDrop, classicCorner) = sample("classic")
+        assertEquals("classic glass must stay continuous across top bar and group panel", classicTop, classicDrop)
+        assertTrue("group panel must adopt translucent liquid glass (classic=$classicDrop frosted=$frostedDrop)",
+            AndroidColor.blue(classicDrop) > AndroidColor.blue(frostedDrop) + 25)
+        assertTrue("bottom corner must remain rounded", AndroidColor.blue(classicCorner) > 220)
+        compose.runOnIdle { model.setOption("liquidGlass", false) }
+        val (offTop, offDrop, offCorner) = sample("off")
+        assertEquals("fallback frosted surface must stay continuous across top bar and group panel", offTop, offDrop)
+        assertTrue("bottom corner must remain rounded", AndroidColor.blue(offCorner) > 220)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

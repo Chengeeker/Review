@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -102,14 +103,18 @@ internal fun Modifier.readingSlide(bars: ReadingBars?, top: Boolean): Modifier =
     if (bars == null) this else then(bars.slide(top))
 
 @Composable
-internal fun Modifier.reviewPageHeader(showBorder: Boolean = true): Modifier {
+internal fun Modifier.reviewPageHeader(
+    showBorder: Boolean = true,
+    panel: Boolean = false,
+    shape: RoundedCornerShape = RoundedCornerShape(0.dp),
+): Modifier {
     val model = LocalReview.current
     val color = MaterialTheme.colorScheme.background
     val backdrop = LocalBackdrop.current
     val enabled = model.bool("liquidGlass")
     val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: Offset.Zero }, color,
-        enabled, model.bool("translucentNavigationGlass"))
-    return galleryHeader().then(glass ?: Modifier.frostedBackdrop(color,
+        enabled, model.bool("translucentNavigationGlass"), shape)
+    return galleryHeader().then(glass ?: Modifier.clip(shape).frostedBackdrop(color, panel = panel,
         blur = if (enabled) currentGlass()?.blur?.dp ?: 20.dp else 20.dp, showBorder = showBorder))
 }
 
@@ -165,6 +170,7 @@ internal fun PageHeaderWithTabs(
 @Composable
 private fun readingHeaderGlass(
     layer: GraphicsLayer?, origin: () -> Offset, color: Color, enabled: Boolean, translucent: Boolean,
+    shape: RoundedCornerShape = RoundedCornerShape(0.dp),
 ): Modifier? {
     if (!enabled || layer == null || Build.VERSION.SDK_INT < 33) return null
     val custom = currentGlass()
@@ -173,7 +179,7 @@ private fun readingHeaderGlass(
         .copy(alpha = if (custom != null || translucent) .70f else .92f)
     return Modifier.drawBackdrop(
         backdrop = source,
-        shape = { RoundedCornerShape(0.dp) },
+        shape = { shape },
         effects = {
             if (custom != null) return@drawBackdrop customOptics(custom, header = true)
             blur((if (translucent) 6.dp else 2.dp).toPx())

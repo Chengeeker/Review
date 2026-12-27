@@ -54,7 +54,6 @@ fun GroupDropdown(close: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val groups = model.displayGroups()
     Column(Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .65f)
-        .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)).frostedBackdrop(colors.background, panel = true)
         .verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
         listOf("默认分组", "我的分组", "热门分组").forEachIndexed { sectionIndex, section ->
             val items = groups.filter { it.section == section }

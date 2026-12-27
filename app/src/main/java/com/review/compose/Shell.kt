@@ -145,6 +145,9 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                     val headerInsets = if (galleryPage) galleryHeaderInsets() else TopAppBarDefaults.windowInsets
                     val bars = rememberReadingBars(route.key, model.bool("feedImmersion", false) && (feedReading && !groupsOpen || kind in setOf("detail", "article")))
                     val hasTabsBelow = kind in setOf("favorites", "relations") || route.name == "notificationsList:mentions"
+                    val groupsTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+                    groupsTransition.targetState = root && model.tab == 0 && groupsOpen
+                    val groupsSheet = root && model.tab == 0 && (groupsTransition.currentState || groupsTransition.targetState)
                     val ownsTopBar = kind in setOf("account", "webLogin", "draft", "edit", "groups", "search", "searchResults",
                         "trends", "topics", "topic", "video", "browser", "profileSearch", "topicSearch")
                     val behindShellBar = kind in setOf("detail", "article", "profile", "history", "messages", "groupPosts", "groupInfo",
@@ -159,9 +162,15 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                 }) {
                 Scaffold(containerColor = windowColor, topBar = {
                     if ((root && model.tab == 0) || (!root && !ownsTopBar)) {
-                    Box(Modifier.readingSlide(bars, top = true).reviewPageHeader(showBorder = !hasTabsBelow)) {
+                    val headerShape = if (groupsSheet) RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp) else RoundedCornerShape(0.dp)
+                    Column(Modifier.fillMaxWidth().readingSlide(bars, top = true).reviewPageHeader(showBorder = !hasTabsBelow && !groupsSheet, panel = groupsSheet, shape = headerShape)) {
                     if (root) {
-                        if (model.tab == 0) FeedTopBar(headerInsets, { groupsOpen = false; scope.launch { drawer.open() } }, groupsOpen, { groupsOpen = !groupsOpen; if (model.groups.isEmpty()) model.loadGroups() })
+                        if (model.tab == 0) {
+                            FeedTopBar(headerInsets, { groupsOpen = false; scope.launch { drawer.open() } }, groupsOpen, { groupsOpen = !groupsOpen; if (model.groups.isEmpty()) model.loadGroups() })
+                            AnimatedVisibility(groupsTransition, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) {
+                                GroupDropdown { groupsOpen = false }
+                            }
+                        }
                     } else TopAppBar(windowInsets = headerInsets, title = { if (route.name.startsWith("chat:")) ConversationTitle(route) else if (route.name.startsWith("groupMembers:")) GroupMembersTitle(route) else Text(if (route.name.startsWith("profile:")) route.profile?.name ?: "微博用户" else routeTitle(route.name), Modifier.padding(start = 16.dp), fontSize = 18.sp, fontWeight = reviewWeight(androidx.compose.ui.text.font.FontWeight.Bold)) },
                         navigationIcon = { IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } }, expandedHeight = 56.dp,
                         actions = { if (route.name == "style") TextButton(onClick = hapticClick(model::back)) { Text("确定") }
@@ -244,7 +253,6 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                             WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0))
                             Box(Modifier.align(Alignment.BottomCenter).readingSlide(bars, top = false)) { ReviewBottomBar(model) }
                         if (route.name == "root" && groupsOpen) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).reviewClickable { groupsOpen = false })
-                        AnimatedVisibility(route.name == "root" && groupsOpen, Modifier.padding(top = padding.calculateTopPadding()), enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) { GroupDropdown { groupsOpen = false } }
                     }
                 }
                 if (LocalPageActive.current && LocalListSelection.current == null) PostActions()
