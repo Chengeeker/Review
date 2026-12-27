@@ -11,4 +11,4 @@ Android 8.0+ · ARM64
 
 Upgrades require the same signing certificate and a higher version code. Older installations may need to sign in again or adjust settings.
 
-[Build guide](DEVELOPMENT.md) · [MIT License](LICENSE)
+[Build guide](DEVELOPMENT.md) · [MITNC-1.0 License](LICENSE)
