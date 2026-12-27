@@ -18,6 +18,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.DpSize
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.time.*
@@ -28,6 +31,17 @@ private var emojiData: JSONObject? = null
 private var softbankData: JSONObject? = null
 private val hiddenLinkChars = Regex("[\\u200B\\u200C\\u200D\\uFEFF]")
 private fun richLinkKey(url: String): String = secureImage(url.replace(hiddenLinkChars, "").replace("&amp;", "&").trim())
+
+private sealed interface ShortPlaceState {
+    data object NotPlace : ShortPlaceState
+    data class Place(val id: String, val title: String) : ShortPlaceState
+}
+
+private val shortPlaceCache = android.util.LruCache<String, ShortPlaceState>(128)
+private val shortPlaceGate = Semaphore(2)
+private val richTokenRegex = Regex("(@[\\w\\u4e00-\\u9fa5-]+)|(#([^#]+)#)|(https?://[^\\s]+)|(\\[[^\\[\\]\\r\\n]{1,80}])")
+
+private fun placeIdFromPostLink(item: JSONObject): String? = linkPlaceId(item)
 private val topicPagePattern = Regex("100808[0-9a-f]{32}", RegexOption.IGNORE_CASE)
 private val placePagePattern = Regex("100101[A-Za-z0-9]{8,48}")
 private val placeIconPattern = Regex("location|checkin|place", RegexOption.IGNORE_CASE)
@@ -186,33 +200,40 @@ fun ReviewModel.openNativeLink(url: String, title: String = ""): Boolean {
 }
 
 @Composable
-fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, linkColor: Color = Color.Unspecified) {
+fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, linkColor: Color = Color.Unspecified, parentPost: Post? = null) {
     val model = LocalReview.current
     val context = LocalContext.current
     val emojis = remember { emojiData ?: context.assets.open("rich_emoji.json").bufferedReader().use { JSONObject(it.readText().removePrefix("\uFEFF")) }.also { emojiData = it } }
     val softbank = remember { softbankData ?: context.assets.open("softbank_emoji.json").bufferedReader().use { JSONObject(it.readText()) }.also { softbankData = it } }
     val color = if (linkColor != Color.Unspecified) linkColor else if (model.bool("linkTheme", true)) MaterialTheme.colorScheme.primary else Color(0xFF3366CC)
     val raw = post?.data ?: JSONObject()
-    val markup = remember(post?.raw) { Jsoup.parse(raw.optString("text")) }
-    val links = remember(post?.raw) {
+    val parentRaw = parentPost?.data
+    val markup = remember(post?.raw, parentPost?.raw) {
+        Jsoup.parse(raw.optString("text").ifBlank { parentRaw?.optString("text").orEmpty() })
+    }
+    val links = remember(post?.raw, parentPost?.raw) {
         buildList {
-            for (item in raw.optJSONArray("url_struct").objects()) {
-                for (field in listOf("short_url", "url_ori", "long_url")) {
-                    val key = richLinkKey(item.optString(field))
-                    if (key.isNotBlank()) add(key to item)
+            for (source in listOfNotNull(raw, parentRaw)) {
+                for (item in source.optJSONArray("url_struct").objects()) {
+                    for (field in listOf("short_url", "url_ori", "long_url")) {
+                        val key = richLinkKey(item.optString(field))
+                        if (key.isNotBlank()) add(key to item)
+                    }
                 }
-            }
-            for (tag in raw.optJSONArray("tag_struct").objects()) {
-                if (isPlaceLink(tag)) {
-                    for (field in listOf("short_url", "url_ori")) {
-                        val key = richLinkKey(tag.optString(field))
-                        if (key.isNotBlank()) add(key to tag)
+                for (tag in source.optJSONArray("tag_struct").objects()) {
+                    if (isPlaceLink(tag)) {
+                        for (field in listOf("short_url", "url_ori")) {
+                            val key = richLinkKey(tag.optString(field))
+                            if (key.isNotBlank()) add(key to tag)
+                        }
                     }
                 }
             }
         }
     }
-    val topics = remember(post?.raw) { raw.optJSONArray("topic_struct").objects() }
+    val topics = remember(post?.raw, parentPost?.raw) {
+        raw.optJSONArray("topic_struct").objects() + parentRaw?.optJSONArray("topic_struct").objects().orEmpty()
+    }
     val placeLinks = remember(markup) {
         buildMap {
             for (anchor in markup.select("a[href]")) {
@@ -222,7 +243,7 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
                 if (placeId == null && !hasLocationIcon) continue
                 val label = anchor.text().trim().removePrefix("📍").trim()
                     .takeIf { it.isNotBlank() && richLinkKey(it).isBlank() } ?: continue
-                val target = placeId?.let { "https://weibo.com/p/100101$it" } ?: richLinkKey(href)
+                val target = placeId?.let { placeWebUrl(it) } ?: richLinkKey(href)
                 val entry = label to target
                 val key = richLinkKey(href)
                 if (key.isNotBlank()) putIfAbsent(key, entry)
@@ -246,6 +267,63 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
                     val short = richLinkKey(icon.attr("title"))
                     if (Uri.parse(short).host == "t.cn") putIfAbsent(short, video)
                 }
+            }
+        }
+    }
+    val bareShortLinks = remember(value, links, videoLinks, placeLinks) {
+        richTokenRegex.findAll(value).mapNotNull { match ->
+            val token = match.value
+            if (!token.startsWith("http")) return@mapNotNull null
+            val key = richLinkKey(token)
+            if (!isWeiboShortLink(key)) return@mapNotNull null
+            val localLink = links.firstOrNull { it.first == key }?.second
+            val hasLocalInfo = localLink != null && (
+                localLink.optString("url_title").isNotBlank() ||
+                    localLink.optString("tag_name").isNotBlank()
+                )
+            if (hasLocalInfo || key in videoLinks || key in placeLinks) null else key
+        }.distinct().toList()
+    }
+    var resolvedPlaces by remember(value, bareShortLinks) {
+        mutableStateOf(
+            bareShortLinks.mapNotNull { key ->
+                (shortPlaceCache.get(key) as? ShortPlaceState.Place)?.let { key to it }
+            }.toMap()
+        )
+    }
+    LaunchedEffect(bareShortLinks, model.demo, model.uid) {
+        if (model.demo || bareShortLinks.isEmpty()) return@LaunchedEffect
+        val cookie = model.sessionCookie
+        for (key in bareShortLinks) {
+            when (val cached = shortPlaceCache.get(key)) {
+                is ShortPlaceState.Place -> {
+                    if (resolvedPlaces[key] != cached) resolvedPlaces = resolvedPlaces + (key to cached)
+                    continue
+                }
+                ShortPlaceState.NotPlace -> continue
+                null -> Unit
+            }
+            val localPlaceId = links.firstOrNull { it.first == key }?.second?.let(::placeIdFromPostLink)
+            val result = shortPlaceGate.withPermit {
+                val placeId = localPlaceId ?: run {
+                    val target = try { model.repository.api.shortLinkTarget(key) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null } ?: return@withPermit null
+                    placeUrlId(target) ?: return@withPermit ShortPlaceState.NotPlace
+                }
+                val region = try { placeRegionName(context, placeId) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { "" }
+                val title = try {
+                    model.repository.linkedPlace(cookie, placeId, listOf(region)).optString("title")
+                        .removePrefix("📍").trim()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { region.trim() }
+                ShortPlaceState.Place(placeId, title)
+            } ?: continue
+            shortPlaceCache.put(key, result)
+            if (result is ShortPlaceState.Place) {
+                resolvedPlaces = resolvedPlaces + (key to result)
             }
         }
     }
@@ -279,14 +357,19 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
                 val link = key.takeIf(String::isNotBlank)?.let { url -> links.firstOrNull { it.first == url }?.second }
                 val video = videoLinks[key]
                 val place = placeLinks[key]
+                val resolvedPlace = resolvedPlaces[key]
                 val linkPlace = link?.takeIf(::isPlaceLink)
-                val placeId = linkPlace?.let(::linkPlaceId) ?: place?.second?.let(::placeUrlId)
-                val isPlace = placeId != null || linkPlace != null || place != null
+                val placeId = linkPlace?.let(::placeIdFromPostLink) ?: place?.second?.let(::placeUrlId) ?: resolvedPlace?.id
+                val isPlace = placeId != null || linkPlace != null || place != null || resolvedPlace != null
                 val rawTitle = link?.optString("url_title").orEmpty().ifBlank { link?.optString("tag_name").orEmpty() }
-                val title = if (isPlace) rawTitle.ifBlank { place?.first.orEmpty() }.removePrefix("📍").trim() else rawTitle
+                val title = if (isPlace) {
+                    rawTitle.ifBlank { place?.first.orEmpty() }.ifBlank { resolvedPlace?.title.orEmpty() }
+                        .removePrefix("📍").trim()
+                } else rawTitle
                 val display = when {
                     video != null && (title.isBlank() || richLinkKey(title).isNotBlank()) -> video.first
                     isPlace && title.isNotBlank() -> title
+                    isPlace -> "查看地点"
                     title.isNotBlank() -> title
                     else -> token
                 }

@@ -41,7 +41,7 @@ internal fun HdrBadge(modifier: Modifier = Modifier, description: String = "HDR 
 }
 
 @Composable
-fun PostBody(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit, quoted: Boolean = false) {
+fun PostBody(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit, quoted: Boolean = false, outerPost: Post? = null) {
     val model = LocalReview.current
     val cookie = model.sessionCookie
     var expanded by rememberSaveable(post.id) { mutableStateOf(false) }
@@ -69,7 +69,7 @@ fun PostBody(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit, q
             withoutLinks.replaceFirst(captionPattern, "").trim()
         }
     }
-    if (quoted || text.isNotBlank()) RichText(if (quoted) "@${post.author}：$text" else text, post, style = MaterialTheme.typography.bodyLarge.copy(fontSize = font.sp, lineHeight = (font * model.number("postLine", 1.3f)).sp, color = if (quoted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface))
+    if (quoted || text.isNotBlank()) RichText(if (quoted) "@${post.author}：$text" else text, post, style = MaterialTheme.typography.bodyLarge.copy(fontSize = font.sp, lineHeight = (font * model.number("postLine", 1.3f)).sp, color = if (quoted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface), parentPost = outerPost)
     if (!detail && post.shouldShowLongTextToggle(full)) {
         TextButton(onClick = hapticClick {
             if (full.isNotBlank()) expanded = !expanded
@@ -88,7 +88,7 @@ fun PostBody(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit, q
     if (!quoted) post.repost?.let { quote ->
         Spacer(Modifier.height(10.dp))
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .5f), shape = RoundedCornerShape(if (model.option("cardLayout") == "flat_tile") 6.dp else 16.dp), border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .2f)), modifier = Modifier.fillMaxWidth().reviewClickable { model.openPost(quote) }) {
-            Column(Modifier.padding(12.7.dp)) { PostBody(quote, detail, gallery, true) }
+            Column(Modifier.padding(12.7.dp)) { PostBody(quote, detail, gallery, true, outerPost = post) }
         }
     }
 }

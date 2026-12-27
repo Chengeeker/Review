@@ -14,18 +14,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import org.jsoup.Jsoup
 import java.io.IOException
 
 internal fun placeRegionCode(id: String): String? = Regex("80086([1-9][0-9]{5})0{8}")
     .matchEntire(id)?.groupValues?.get(1)
 
-private suspend fun placeRegionName(context: Context, id: String): String {
+internal suspend fun placeRegionName(context: Context, id: String): String {
     val code = placeRegionCode(id) ?: return ""
     return withContext(Dispatchers.IO) {
         context.assets.open("place_regions.tsv").bufferedReader().useLines { rows ->
@@ -34,13 +30,15 @@ private suspend fun placeRegionName(context: Context, id: String): String {
     }
 }
 
+internal fun placeWebUrl(id: String): String = "https://m.weibo.cn/p/index?containerid=100101$id"
+
 private fun cleanPlaceHint(raw: String): String = raw.trim().removePrefix("📍").trim().takeIf {
-    it.length in 2..80 && it !in setOf("网页链接", "微博", "地点", "地理位置") && !it.contains("://")
+    it.length in 2..80 && it !in setOf("网页链接", "微博", "地点", "地理位置", "查看地点") && !it.contains("://")
 }.orEmpty()
 
 internal data class PlaceFeedResult(val page: Page<Post>, val info: JSONObject? = null)
 
-private fun placeInfoFrom(root: JSONObject, id: String): JSONObject? {
+internal fun placeInfoFrom(root: JSONObject, id: String): JSONObject? {
     val data = root.optJSONObject("data") ?: root
     val info = data.optJSONObject("pageInfo") ?: root.optJSONObject("pageInfo")
         ?: data.optJSONObject("cardlistInfo") ?: return null
@@ -78,24 +76,68 @@ private fun placeStatuses(root: JSONObject, depth: Int = 0): List<JSONObject> {
     return found.distinctBy { it.optString("mid").ifBlank { it.optString("idstr").ifBlank { it.optString("id") } } }
 }
 
+private fun placeMobileHeaders(containerId: String): Map<String, String> = mapOf(
+    "MWeibo-Pwa" to "1",
+    "Referer" to "https://m.weibo.cn/p/index?containerid=$containerId",
+)
+
+private suspend fun Repository.placeContainerJson(cookie: String, containerId: String, page: Int): JSONObject {
+    val url = "${ApiClient.MOBILE}/api/container/getIndex"
+    val scopedCookie = api.cookieFor(ApiClient.MOBILE, cookie)
+    return ApiClient.requireSuccess(
+        api.raw(
+            url,
+            scopedCookie,
+            mapOf("containerid" to containerId, "page" to "$page"),
+            extraHeaders = placeMobileHeaders(containerId),
+        ).json()
+    )
+}
+
 internal suspend fun Repository.linkedPlace(cookie: String, id: String, queries: List<String>): JSONObject {
     require(id.matches(Regex("[A-Za-z0-9]{8,48}"))) { "地点标识无效" }
     fun matching(items: List<JSONObject>) = items.map(::normalizePlace)
         .firstOrNull { it.optString("poiid").equals(id, true) && it.optString("title").isNotBlank() }
     if (cookie.isNotBlank() && !mobileOnly) {
         for (query in queries.filter(String::isNotBlank).distinct()) {
-            matching(picker(cookie, "place", query))?.let { return it }
+            try {
+                matching(picker(cookie, "place", query))?.let { return it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
-    val native = nativeGet("place/pois/show", mapOf("poiid" to id))
-    matching(listOfNotNull(native?.optJSONObject("data") ?: native))?.let { return it }
+    try {
+        val native = nativeGet("place/pois/show", mapOf("poiid" to id))
+        matching(listOfNotNull(native?.optJSONObject("data") ?: native))?.let { return it }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+    }
+    for (containerId in listOf("100101$id", "2306570042$id")) {
+        try {
+            nativeGet("cardlist", mapOf("containerid" to containerId, "page" to "1"))
+                ?.let { placeInfoFrom(it, id) }?.let { return it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        try {
+            placeInfoFrom(placeContainerJson(cookie, containerId, 1), id)?.let { return it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
     throw IOException("服务暂未返回这个地点的资料")
 }
 
 internal suspend fun Repository.placePosts(cookie: String, id: String, page: Int): PlaceFeedResult {
     require(id.matches(Regex("[A-Za-z0-9]{8,48}"))) { "地点标识无效" }
-    val containerId = "100101$id"
+    val containers = listOf("100101$id", "2306570042$id")
     var fallback: PlaceFeedResult? = null
+    var lastStatus: Int? = null
     var lastError: Exception? = null
     fun record(result: PlaceFeedResult) {
         if (fallback == null || (fallback?.info == null && result.info != null)) fallback = result
@@ -110,70 +152,37 @@ internal suspend fun Repository.placePosts(cookie: String, id: String, page: Int
             PlaceFeedResult(Page(posts, next), info)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: ApiHttpFailure) {
+            lastStatus = e.status
+            lastError = e
+            null
         } catch (e: Exception) {
+            val code = Regex("HTTP ([0-9]{3})").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            if (code != null) lastStatus = code
             lastError = e
             null
         }
     }
-    tryContainer { nativeGet("cardlist", mapOf("containerid" to containerId, "page" to "$page")) }?.let {
-        if (it.page.items.isNotEmpty()) return it else record(it)
+    for (containerId in containers) {
+        tryContainer { nativeGet("cardlist", mapOf("containerid" to containerId, "page" to "$page")) }?.let {
+            if (it.page.items.isNotEmpty()) return it else record(it)
+        }
     }
     tryContainer { nativeGet("place/poi_timeline", mapOf("poiid" to id, "page" to "$page", "count" to "20")) }?.let {
         if (it.page.items.isNotEmpty()) return it else record(it)
     }
-    tryContainer {
-        api.get(ApiClient.MOBILE + "/api/container/getIndex", api.cookieFor(ApiClient.MOBILE, cookie),
-            mapOf("containerid" to containerId, "page" to "$page"))
-    }?.let {
-        if (it.page.items.isNotEmpty()) return it else record(it)
-    }
-    if (!mobileOnly && cookie.isNotBlank()) {
-        try {
-            val root = api.get(ApiClient.DESKTOP + "/p/aj/v6/mblog/mbloglist", cookie, mapOf(
-                "domain" to "100101",
-                "id" to containerId,
-                "page" to "$page",
-                "pre_page" to "$page",
-                "feed_type" to "0",
-                "script_uri" to "/p/$containerId",
-                "pl_name" to "Pl_Core_MixedFeed__5",
-            ))
-            val html = root.optString("data")
-            if (html.isNotBlank()) {
-                val ids = withContext(Dispatchers.Default) {
-                    Jsoup.parse(html).select("[mid]")
-                        .map { it.attr("mid") }
-                        .filter { it.matches(Regex("[0-9]+")) }
-                        .distinct()
-                        .take(20)
-                }
-                val rows = mutableListOf<JSONObject>()
-                for (batch in ids.chunked(4)) {
-                    rows += coroutineScope {
-                        batch.map { mid ->
-                            async {
-                                try {
-                                    get("/ajax/statuses/show", cookie, mapOf("id" to mid))
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: IOException) {
-                                    null
-                                }
-                            }
-                        }.awaitAll().filterNotNull()
-                    }
-                }
-                val posts = if (rows.isEmpty()) emptyList() else parsePosts(cookie, rows).distinctBy(Post::id)
-                val result = PlaceFeedResult(Page(posts, if (posts.isEmpty()) "0" else "${page + 1}"), placeInfoFrom(root, id))
-                if (posts.isNotEmpty()) return result else record(result)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            lastError = e
+    for (containerId in containers) {
+        tryContainer { placeContainerJson(cookie, containerId, page) }?.let {
+            if (it.page.items.isNotEmpty()) return it else record(it)
         }
     }
-    return fallback ?: throw (lastError ?: IOException("暂时无法加载该地点的微博"))
+    fallback?.let { return it }
+    val statusNote = lastStatus?.let { "（HTTP $it）" }.orEmpty()
+    // Never propagate a single container endpoint's 302/403/432 as a fake account-expiration error.
+    if (lastStatus != null || lastError is ApiHttpFailure) {
+        throw IOException("暂无法通过接口读取该地点的帖子列表$statusNote，可点下方按钮在网页中查看")
+    }
+    throw IOException("暂无法读取该地点的帖子列表，可点下方按钮在网页中查看")
 }
 
 @Composable
@@ -202,6 +211,7 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
     val checkins = detail?.optLong("checkin_user_num")?.takeIf { it > 0 }
         ?: feedInfo?.optLong("checkin_user_num")?.takeIf { it > 0 }
     val searchableTitle = detail?.optString("title").orEmpty().ifBlank { hint }
+    val openWeb = { model.navigate("browser:${android.net.Uri.encode(placeWebUrl(id))}") }
     PagedContent(
         identity = "place:$id:${model.uid}:${model.demo}:${cookie.isNotBlank()}",
         load = { cursor ->
@@ -228,9 +238,14 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
                         }
                         if (address.isNotBlank()) Text(address, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         checkins?.let { Text("$it 人签到", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        if (searchableTitle.isNotBlank()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = hapticClick(openWeb),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) { Text("在网页中查看", fontSize = 13.sp) }
+                            if (searchableTitle.isNotBlank()) {
+                                OutlinedButton(
                                     onClick = hapticClick { model.openSearchResults(searchableTitle) },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     modifier = Modifier.height(34.dp),
@@ -245,10 +260,11 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
             Column(
                 Modifier.fillMaxWidth().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(Icons.Outlined.Place, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outlineVariant)
                 Text("该地点暂无公开微博", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(onClick = hapticClick(openWeb)) { Text("在网页中查看") }
             }
         },
     ) { PostRow(it, gallery) }

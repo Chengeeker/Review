@@ -374,18 +374,33 @@ class ReadingTest {
         assertEquals("示例地点", mobileResult.info?.optString("title"))
         assertEquals(listOf("5100000000000001"), mobileResult.page.items.map(Post::id))
 
-        val desktopFallback = sessionRepository(
-            status = { if (it.url.host == "m.weibo.cn") 432 else 200 },
+        assertEquals("https://m.weibo.cn/p/index?containerid=100101B2094750D66CAAFE419B", placeWebUrl("B2094750D66CAAFE419B"))
+        val checkinFallback = sessionRepository(
+            status = { if (it.url.queryParameter("containerid") == "100101B2094750D66CAAFE419B") 432 else 200 },
             body = { request ->
-                when (request.url.encodedPath) {
-                    "/p/aj/v6/mblog/mbloglist" -> """{"code":"100000","data":"<div mid=\"5100000000000002\"></div>"}"""
-                    "/ajax/statuses/show" -> """{"idstr":"5100000000000002","text_raw":"桌面端地点微博","user":{"idstr":"2","screen_name":"路人"}}"""
-                    else -> """{"ok":0}"""
+                assertEquals("m.weibo.cn", request.url.host)
+                assertEquals("/api/container/getIndex", request.url.encodedPath)
+                assertEquals("1", request.header("MWeibo-Pwa"))
+                if (request.url.queryParameter("containerid") == "100101B2094750D66CAAFE419B") ""
+                else {
+                    assertEquals("2306570042B2094750D66CAAFE419B", request.url.queryParameter("containerid"))
+                    """{"ok":1,"data":{"pageInfo":{"page_title":"惠州奥体"},"cards":[{"card_type":9,"mblog":{"idstr":"5100000000000002","text_raw":"打卡微博","user":{"idstr":"2","screen_name":"路人"}}}]}}"""
                 }
             },
         )
-        val desktopResult = desktopFallback.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
-        assertEquals(listOf("5100000000000002"), desktopResult.page.items.map(Post::id))
+        val checkinResult = checkinFallback.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
+        assertEquals(listOf("5100000000000002"), checkinResult.page.items.map(Post::id))
+        assertEquals("惠州奥体", checkinResult.info?.optString("title"))
+
+        val blocked = sessionRepository(status = { 432 }, body = { "" })
+        val failure = try {
+            blocked.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
+            null
+        } catch (e: java.io.IOException) { e }
+        assertNotNull(failure)
+        assertFalse("must not misreport endpoint restriction as login expiration: ${failure?.message}",
+            failure!!.message.orEmpty().contains("会话失效") || failure.message.orEmpty().contains("重新登录"))
+        assertTrue(failure.message.orEmpty().contains("432"))
     }
 
     private fun sessionRepository(status: (Request) -> Int = { 200 }, body: (Request) -> String): Repository {

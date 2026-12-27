@@ -72,7 +72,7 @@ jobs:
           --tests '*NavigationTest.postMoreMenu*'
           --tests '*NavigationTest.postCopy*'
           --tests '*ContentTest.pollShell*' --tests '*ContentTest.encodedEmoji*' --tests '*ContentTest.detailRetainsVisibleShortLinks*'
-          --tests '*ReadingTest.previewsUpgrade*' --tests '*ReadingTest.shortLinksResolveWithoutAccountCredentialsAndLocationsRequireAnExactId' --tests '*ReadingTest.placeLinksParseContainersAndLoadLocationPosts' --tests '*RichTextHitTest.placeShortLinkDisplaysPinAndTitleAndOpensPlaceRoute' --tests '*VideoPlayerTest.longPreviewKeepsRealHorizontalDetailWithinTheDecodeBudget'
+          --tests '*ReadingTest.previewsUpgrade*' --tests '*ReadingTest.shortLinksResolveWithoutAccountCredentialsAndLocationsRequireAnExactId' --tests '*ReadingTest.placeLinksParseContainersAndLoadLocationPosts' --tests '*RichTextHitTest.placeShortLinkDisplaysPinAndTitleAndOpensPlaceRoute' --tests '*RichTextHitTest.bareQuotedPlaceShortLinkInheritsOuterMetadataAndDisplaysPin' --tests '*VideoPlayerTest.longPreviewKeepsRealHorizontalDetailWithinTheDecodeBudget'
           --tests '*PagingStateTest' --tests '*FeedPrefetchTest' --tests '*FeedTailTest' --tests '*GlassStoreTest' --tests '*UnifiedGlassChoiceTest' --tests '*SyncedNavigationGlassTest.composeBackdropSeparatesDarkMaterialsAndCanSwitchBack' --tests '*SyncedNavigationGlassTest.groupDropdownSharesContinuousLiquidGlassWithTopBar'
           --tests '*ContentTest.detailCounts*'
           --tests '*ContentTest.mixedPictures*'

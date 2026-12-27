@@ -162,4 +162,44 @@ class RichTextHitTest {
         assertTrue("expected place route, got ${model.screen}",
             model.screen.startsWith("place:B2094750D66CAAFE419B:"))
     }
+
+    @Test fun bareQuotedPlaceShortLinkInheritsOuterMetadataAndDisplaysPin() {
+        val app = RuntimeEnvironment.getApplication()
+        runCatching { androidx.work.WorkManager.getInstance(app) }.onFailure {
+            androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build())
+        }
+        val model = ReviewModel(app)
+        val outer = parsePost(org.json.JSONObject("""
+            {
+              "idstr": "5100000000000020",
+              "text_raw": "转发测试",
+              "url_struct": [
+                {
+                  "short_url": "http://t.cn/Ryh639r",
+                  "ori_url": "sinaweibo://pageinfo?containerid=100101B2094750D66CAAFE419B",
+                  "page_id": "100101B2094750D66CAAFE419B",
+                  "url_title": "惠州奥体",
+                  "url_type_pic": "https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_location.png"
+                }
+              ],
+              "retweeted_status": {
+                "idstr": "5100000000000021",
+                "user": {"idstr": "2", "screen_name": "跑友"},
+                "text_raw": "完赛啦 http://t.cn/Ryh639r"
+              }
+            }
+        """.trimIndent()))
+        compose.setContent {
+            CompositionLocalProvider(LocalReview provides model) {
+                ReviewTheme(false) {
+                    Surface {
+                        PostBody(outer.repost!!, detail = false, gallery = { _, _ -> }, quoted = true, outerPost = outer)
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("t.cn/Ryh639r", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("惠州奥体", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("地点", useUnmergedTree = true).assertIsDisplayed()
+    }
 }
