@@ -201,5 +201,6 @@ class RichTextHitTest {
         compose.onNodeWithText("t.cn/Ryh639r", substring = true).assertDoesNotExist()
         compose.onNodeWithText("惠州奥体", substring = true, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("地点", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals("惠州奥体", cachedPlaceTitle("B2094750D66CAAFE419B"))
     }
 }

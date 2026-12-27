@@ -401,6 +401,24 @@ class ReadingTest {
         assertFalse("must not misreport endpoint restriction as login expiration: ${failure?.message}",
             failure!!.message.orEmpty().contains("会话失效") || failure.message.orEmpty().contains("重新登录"))
         assertTrue(failure.message.orEmpty().contains("432"))
+
+        val tabbed = sessionRepository { request ->
+            when (request.url.queryParameter("containerid")) {
+                "100101B2094750D66CAAFE419B" -> """{"ok":1,"data":{"pageInfo":{"page_title":"惠州·惠州奥林匹克体育场"},"tabsInfo":{"tabs":[{"title":"动态","tab_type":"feed","containerid":"100101B2094750D66CAAFE419B_-_feed"}]},"cards":[]}}"""
+                "100101B2094750D66CAAFE419B_-_feed" -> """{"ok":1,"data":{"cards":[{"card_type":9,"mblog":{"idstr":"5100000000000003","text_raw":"场馆动态","user":{"idstr":"3","screen_name":"观众"}}}]}}"""
+                else -> """{"ok":0}"""
+            }
+        }
+        val tabbedResult = tabbed.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
+        assertEquals(listOf("5100000000000003"), tabbedResult.page.items.map(Post::id))
+        assertEquals("惠州·惠州奥林匹克体育场", tabbedResult.info?.optString("title"))
+
+        val outer = parsePost(JSONObject("""{"idstr":"1","text_raw":"转发","url_struct":[{"short_url":"http://t.cn/Ryh639r","page_id":"100101B2094750D66CAAFE419B","url_title":"惠州·惠州奥林匹克体育场"}]}"""))
+        val inner = parsePost(JSONObject("""{"idstr":"2","text_raw":"原文 http://t.cn/Ryh639r","url_struct":[{"short_url":"http://t.cn/Ryh639r","url_title":""}]}"""))
+        val merged = inheritOuterLinks(outer, inner)
+        assertEquals("惠州·惠州奥林匹克体育场", merged.data.optJSONArray("url_struct")?.getJSONObject(0)?.optString("url_title"))
+        val retained = retainStatusShortLinks(merged, inner)
+        assertEquals("惠州·惠州奥林匹克体育场", retained.data.optJSONArray("url_struct")?.getJSONObject(0)?.optString("url_title"))
     }
 
     private fun sessionRepository(status: (Request) -> Int = { 200 }, body: (Request) -> String): Repository {

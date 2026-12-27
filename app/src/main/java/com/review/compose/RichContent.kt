@@ -38,8 +38,17 @@ private sealed interface ShortPlaceState {
 }
 
 private val shortPlaceCache = android.util.LruCache<String, ShortPlaceState>(128)
+private val placeTitleCache = android.util.LruCache<String, String>(128)
 private val shortPlaceGate = Semaphore(2)
 private val richTokenRegex = Regex("(@[\\w\\u4e00-\\u9fa5-]+)|(#([^#]+)#)|(https?://[^\\s]+)|(\\[[^\\[\\]\\r\\n]{1,80}])")
+
+internal fun cachedPlaceTitle(id: String): String = placeTitleCache.get(id).orEmpty()
+internal fun rememberPlaceTitle(id: String, title: String) {
+    val clean = title.removePrefix("📍").trim()
+    if (id.isNotBlank() && clean.isNotBlank() && clean !in setOf("查看地点", "地理位置", "地点", "网页链接", "微博")) {
+        placeTitleCache.put(id, clean)
+    }
+}
 
 private fun placeIdFromPostLink(item: JSONObject): String? = linkPlaceId(item)
 private val topicPagePattern = Regex("100808[0-9a-f]{32}", RegexOption.IGNORE_CASE)
@@ -315,15 +324,23 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { "" }
                 val title = try {
-                    model.repository.linkedPlace(cookie, placeId, listOf(region)).optString("title")
-                        .removePrefix("📍").trim()
+                    cachedPlaceTitle(placeId).ifBlank {
+                        model.repository.lookupPlaceTitle(cookie, placeId, listOf(region))
+                    }.removePrefix("📍").trim()
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { region.trim() }
-                ShortPlaceState.Place(placeId, title)
+                if (title.isNotBlank()) rememberPlaceTitle(placeId, title)
+                val existing = shortPlaceCache.get(key) as? ShortPlaceState.Place
+                val finalTitle = title.ifBlank { existing?.title.orEmpty() }
+                ShortPlaceState.Place(placeId, finalTitle)
             } ?: continue
-            shortPlaceCache.put(key, result)
+            val previous = shortPlaceCache.get(key) as? ShortPlaceState.Place
+            if (result !is ShortPlaceState.Place || result.title.isNotBlank() || previous == null) {
+                shortPlaceCache.put(key, result)
+            }
             if (result is ShortPlaceState.Place) {
-                resolvedPlaces = resolvedPlaces + (key to result)
+                val merged = if (result.title.isBlank() && previous != null) previous else result
+                resolvedPlaces = resolvedPlaces + (key to merged)
             }
         }
     }
@@ -363,9 +380,17 @@ fun RichText(value: String, post: Post? = null, modifier: Modifier = Modifier, s
                 val isPlace = placeId != null || linkPlace != null || place != null || resolvedPlace != null
                 val rawTitle = link?.optString("url_title").orEmpty().ifBlank { link?.optString("tag_name").orEmpty() }
                 val title = if (isPlace) {
-                    rawTitle.ifBlank { place?.first.orEmpty() }.ifBlank { resolvedPlace?.title.orEmpty() }
+                    rawTitle.ifBlank { place?.first.orEmpty() }
+                        .ifBlank { resolvedPlace?.title.orEmpty() }
+                        .ifBlank { placeId?.let(::cachedPlaceTitle).orEmpty() }
                         .removePrefix("📍").trim()
                 } else rawTitle
+                if (isPlace && placeId != null && title.isNotBlank()) {
+                    rememberPlaceTitle(placeId, title)
+                    if (key.isNotBlank() && isWeiboShortLink(key)) {
+                        shortPlaceCache.put(key, ShortPlaceState.Place(placeId, title))
+                    }
+                }
                 val display = when {
                     video != null && (title.isBlank() || richLinkKey(title).isNotBlank()) -> video.first
                     isPlace && title.isNotBlank() -> title

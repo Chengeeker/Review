@@ -23,13 +23,55 @@ internal fun retainStatusShortLinks(source: Post, fresh: Post): Post {
     val fullWithLinks = full.takeIf(String::isNotBlank)?.let(::restore)
     val raw = fresh.data
     if (fullWithLinks != null && fullWithLinks != full) raw.put("full_text_raw", fullWithLinks)
-    val links = raw.optJSONArray("url_struct").objects()
-    val originalLinks = source.data.optJSONArray("url_struct").objects().filter { link ->
+    val links = raw.optJSONArray("url_struct").objects().map { JSONObject(it.toString()) }.toMutableList()
+    val mergedFields = listOf("url_title", "tag_name", "page_id", "ori_url", "url_type_pic", "long_url", "h5_target_url")
+    var changed = false
+    for (link in source.data.optJSONArray("url_struct").objects()) {
         val key = link.optString("short_url").substringAfter("://")
-        visible.any { it.substringAfter("://") == key } && links.none { it.optString("short_url").substringAfter("://") == key }
+        if (visible.none { it.substringAfter("://") == key }) continue
+        val existing = links.firstOrNull { it.optString("short_url").substringAfter("://") == key }
+        if (existing == null) {
+            links += JSONObject(link.toString())
+            changed = true
+        } else {
+            for (field in mergedFields) {
+                val value = link.optString(field)
+                if (value.isNotBlank() && existing.optString(field).isBlank()) {
+                    existing.put(field, value)
+                    changed = true
+                }
+            }
+        }
     }
-    if (originalLinks.isNotEmpty()) raw.put("url_struct", JSONArray(links + originalLinks))
+    if (changed) raw.put("url_struct", JSONArray(links))
     return fresh.copy(text = text, raw = raw.toString(), repost = quote)
+}
+
+internal fun inheritOuterLinks(outer: Post, inner: Post): Post {
+    val visible = shortStatusLink.findAll(inner.text).map { it.value.substringAfter("://") }.toSet()
+    if (visible.isEmpty()) return inner
+    val raw = inner.data
+    val links = raw.optJSONArray("url_struct").objects().map { JSONObject(it.toString()) }.toMutableList()
+    val mergedFields = listOf("url_title", "tag_name", "page_id", "ori_url", "url_type_pic", "long_url", "h5_target_url")
+    var changed = false
+    for (link in outer.data.optJSONArray("url_struct").objects()) {
+        val key = link.optString("short_url").substringAfter("://")
+        if (key !in visible) continue
+        val existing = links.firstOrNull { it.optString("short_url").substringAfter("://") == key }
+        if (existing == null) {
+            links += JSONObject(link.toString())
+            changed = true
+        } else {
+            for (field in mergedFields) {
+                val value = link.optString(field)
+                if (value.isNotBlank() && existing.optString(field).isBlank()) {
+                    existing.put(field, value)
+                    changed = true
+                }
+            }
+        }
+    }
+    return if (changed) inner.copy(raw = raw.put("url_struct", JSONArray(links)).toString()) else inner
 }
 
 fun normalizedLinks(status: JSONObject): List<JSONObject> {

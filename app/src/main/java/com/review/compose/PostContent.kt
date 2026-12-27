@@ -87,7 +87,7 @@ fun PostBody(post: Post, detail: Boolean, gallery: (List<Media>, Int) -> Unit, q
     if (parsePoll(post.data) != null) { Spacer(Modifier.height(10.dp)); PollCard(post) }
     if (!quoted) post.repost?.let { quote ->
         Spacer(Modifier.height(10.dp))
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .5f), shape = RoundedCornerShape(if (model.option("cardLayout") == "flat_tile") 6.dp else 16.dp), border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .2f)), modifier = Modifier.fillMaxWidth().reviewClickable { model.openPost(quote) }) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .5f), shape = RoundedCornerShape(if (model.option("cardLayout") == "flat_tile") 6.dp else 16.dp), border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .2f)), modifier = Modifier.fillMaxWidth().reviewClickable { model.openPost(inheritOuterLinks(post, quote)) }) {
             Column(Modifier.padding(12.7.dp)) { PostBody(quote, detail, gallery, true, outerPost = post) }
         }
     }

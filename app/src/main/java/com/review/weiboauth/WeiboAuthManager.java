@@ -60,7 +60,8 @@ public final class WeiboAuthManager {
         try {
             return api().request(session, endpoint, params);
         } catch (WeiboApi.ApiFailure failure) {
-            if ("native_read_rejected".equals(failure.category) && "-105".equals(failure.responseCode)) {
+            boolean optional = endpoint != null && (endpoint.startsWith("place/") || "cardlist".equals(endpoint));
+            if (!optional && "native_read_rejected".equals(failure.category) && "-105".equals(failure.responseCode)) {
                 readRetryAt = android.os.SystemClock.elapsedRealtime() + 60_000;
             }
             throw failure;
