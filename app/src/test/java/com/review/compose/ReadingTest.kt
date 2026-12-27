@@ -419,6 +419,9 @@ class ReadingTest {
         assertEquals(listOf("5100000000000002"), checkinResult.page.items.map(Post::id))
         assertEquals("惠州奥体", checkinResult.info?.optString("title"))
 
+        val (rawMids, _) = extractPlaceBigPipe("""<script>window.x='bad';FM.view({broken:mid=\"5100000000000088\"})</script>""")
+        assertEquals(listOf("5100000000000088"), rawMids)
+
         val blocked = sessionRepository(status = { 432 }, body = { "" })
         val failure = try {
             blocked.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
@@ -428,6 +431,7 @@ class ReadingTest {
         assertFalse("must not misreport endpoint restriction as login expiration: ${failure?.message}",
             failure!!.message.orEmpty().contains("会话失效") || failure.message.orEmpty().contains("重新登录"))
         assertTrue(failure.message.orEmpty().contains("432"))
+        assertTrue(failure.message.orEmpty().contains("桌面页"))
 
         val tabbed = sessionRepository { request ->
             when (request.url.queryParameter("containerid")) {
