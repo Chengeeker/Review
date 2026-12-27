@@ -46,43 +46,105 @@ internal data class PlaceFeedResult(val page: Page<Post>, val info: JSONObject? 
 
 private val placeMidPattern = Regex("^[0-9]{8,24}$")
 
-internal fun extractPlaceBigPipe(html: String): Pair<List<String>, String?> {
+internal data class PlaceBigPipeData(
+    val mids: List<String>,
+    val plName: String?,
+    val lazyParams: Map<String, String>,
+    val domIds: List<String>,
+)
+
+private fun extractBalancedJsonObject(source: String, openBrace: Int): Pair<String, Int>? {
+    if (openBrace < 0 || openBrace >= source.length || source[openBrace] != '{') return null
+    var depth = 0
+    var inString = false
+    var escaped = false
+    for (i in openBrace until source.length) {
+        val ch = source[i]
+        if (inString) {
+            if (escaped) escaped = false
+            else if (ch == '\\') escaped = true
+            else if (ch == '"') inString = false
+        } else {
+            when (ch) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return source.substring(openBrace, i + 1) to (i + 1)
+                }
+            }
+        }
+    }
+    return null
+}
+
+private fun parseQueryPairs(raw: String): Map<String, String> {
+    if (raw.isBlank()) return emptyMap()
+    val result = linkedMapOf<String, String>()
+    raw.replace("&amp;", "&").split('&').forEach { part ->
+        val key = part.substringBefore('=', "").trim()
+        val value = part.substringAfter('=', "").trim()
+        if (key.isNotBlank() && value.isNotBlank()) {
+            result[key] = runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+        }
+    }
+    return result
+}
+
+internal fun parsePlaceBigPipe(html: String): PlaceBigPipeData {
     val doc = Jsoup.parse(html)
     val mids = mutableListOf<String>()
+    val domIds = mutableListOf<String>()
+    val lazyParams = linkedMapOf<String, String>()
     var detectedPl: String? = null
+    fun inspectFragment(fragment: String) {
+        val parsed = Jsoup.parseBodyFragment(fragment)
+        parsed.select("[action-type=feed_list_item][mid], [mid], [mrid]").forEach { el ->
+            val mid = el.attr("mid").ifBlank { el.attr("mrid") }.trim()
+            if (placeMidPattern.matches(mid)) mids += mid
+        }
+        parsed.select("[node-type=lazyload][action-data], [action-type=feed_list_page_morelist][action-data], [action-data]").forEach { el ->
+            val data = el.attr("action-data")
+            if (data.contains("feed_type=") || data.contains("pl_name=") || data.contains("domain_op=") || data.contains("page_id=") || data.contains("current_page=")) {
+                parseQueryPairs(data).forEach { (k, v) -> lazyParams.putIfAbsent(k, v) }
+            }
+        }
+    }
     for (script in doc.select("script")) {
         val body = script.data()
         var cursor = 0
         while (true) {
             val start = body.indexOf("FM.view(", cursor)
             if (start < 0) break
-            val jsonStart = start + 8
-            val objEnd = body.indexOf("})", jsonStart)
-            val end = if (objEnd >= 0) objEnd + 1 else body.lastIndexOf(')')
-            if (end <= jsonStart) break
-            cursor = end + 1
-            val rawJson = body.substring(jsonStart, end).trim()
-            val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: run {
-                val fallbackEnd = body.lastIndexOf(')')
-                if (fallbackEnd > jsonStart) runCatching { JSONObject(body.substring(jsonStart, fallbackEnd).trim()) }.getOrNull() else null
-            } ?: continue
-            val domId = obj.optString("domid")
+            val braceStart = body.indexOf('{', start + 8)
+            if (braceStart < 0) break
+            val extracted = extractBalancedJsonObject(body, braceStart)
+            if (extracted == null) {
+                cursor = braceStart + 1
+                continue
+            }
+            val (rawJson, nextCursor) = extracted
+            cursor = nextCursor
+            val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: continue
+            val domId = obj.optString("domid").trim()
+            if (domId.isNotBlank()) {
+                domIds += domId
+                if (domId.contains("MixedFeed", ignoreCase = true)) {
+                    if (detectedPl == null || !detectedPl.contains("MixedFeed", ignoreCase = true)) detectedPl = domId
+                } else if (detectedPl == null && domId.contains("Feed", ignoreCase = true)) {
+                    detectedPl = domId
+                }
+            }
             val fragment = obj.optString("html")
             if (fragment.isBlank()) continue
-            if (domId.contains("MixedFeed", ignoreCase = true) || fragment.contains("feed_list_item")) {
-                val found = Jsoup.parseBodyFragment(fragment).select("[action-type=feed_list_item][mid], [mid]")
-                    .map { it.attr("mid").trim() }
-                    .filter(placeMidPattern::matches)
-                if (found.isNotEmpty()) {
-                    if (detectedPl == null && domId.contains("MixedFeed", ignoreCase = true)) detectedPl = domId
-                    mids += found
-                }
+            if (domId.contains("Feed", ignoreCase = true) || fragment.contains("feed_list_item") || fragment.contains("lazyload") || fragment.contains("mbloglist")) {
+                inspectFragment(fragment)
             }
         }
     }
     if (mids.isEmpty()) {
-        doc.select("[action-type=feed_list_item][mid], [mid]").forEach { el ->
-            val mid = el.attr("mid").trim()
+        doc.select("[action-type=feed_list_item][mid], [mid], [mrid]").forEach { el ->
+            val mid = el.attr("mid").ifBlank { el.attr("mrid") }.trim()
             if (placeMidPattern.matches(mid)) mids += mid
         }
     }
@@ -91,7 +153,18 @@ internal fun extractPlaceBigPipe(html: String): Pair<List<String>, String?> {
             mids += match.groupValues[1]
         }
     }
-    return mids.distinct().take(20) to detectedPl
+    Regex("""/p/aj/v6/mblog/mbloglist\?([^"'\\<\s]+)""").findAll(html).forEach { match ->
+        parseQueryPairs(match.groupValues[1]).forEach { (k, v) -> lazyParams.putIfAbsent(k, v) }
+    }
+    if (detectedPl == null) {
+        detectedPl = lazyParams["pl_name"]?.takeIf(String::isNotBlank)
+    }
+    return PlaceBigPipeData(mids.distinct().take(20), detectedPl, lazyParams, domIds.distinct())
+}
+
+internal fun extractPlaceBigPipe(html: String): Pair<List<String>, String?> {
+    val parsed = parsePlaceBigPipe(html)
+    return parsed.mids to parsed.plName
 }
 
 private fun redirectSummary(baseUrl: String, location: String?): String {
@@ -128,15 +201,30 @@ internal fun placeInfoFrom(root: JSONObject, id: String): JSONObject? {
 
 private fun placeFeedTabContainers(root: JSONObject, currentContainer: String): List<String> {
     val data = root.optJSONObject("data") ?: root
-    val tabs = data.optJSONObject("tabsInfo")?.optJSONArray("tabs") ?: return emptyList()
-    return tabs.objects().mapNotNull { tab ->
+    val found = mutableListOf<String>()
+    val tabs = data.optJSONObject("tabsInfo")?.optJSONArray("tabs")
+    tabs.objects().forEach { tab ->
         val cid = tab.optString("containerid").trim()
-        val type = tab.optString("tab_type").lowercase()
-        val title = tab.optString("title")
-        if (cid.isBlank() || cid == currentContainer) null
-        else if (type in setOf("feed", "weibo", "all", "checkin") || title.contains("动态") || title.contains("微博") || title.contains("签到")) cid
-        else cid
-    }.distinct().take(2)
+        if (cid.isNotBlank() && cid != currentContainer) found += cid
+    }
+    fun scanCards(items: List<JSONObject>, depth: Int = 0) {
+        if (depth >= 4) return
+        for (card in items) {
+            val scheme = card.optString("scheme")
+            if (scheme.contains("containerid=")) {
+                val rawCid = Regex("""containerid=([^&#]+)""").find(scheme)?.groupValues?.get(1).orEmpty()
+                val cid = runCatching { java.net.URLDecoder.decode(rawCid, "UTF-8") }.getOrDefault(rawCid).trim()
+                if (cid.isNotBlank() && cid != currentContainer &&
+                    (cid.startsWith("100101") || cid.startsWith("230657") || cid.contains("feed", ignoreCase = true) || cid.contains("checkin", ignoreCase = true))
+                ) {
+                    found += cid
+                }
+            }
+            scanCards(card.optJSONArray("card_group").objects(), depth + 1)
+        }
+    }
+    scanCards(data.optJSONArray("cards").objects())
+    return found.distinct().take(4)
 }
 
 private fun placeStatuses(root: JSONObject, depth: Int = 0): List<JSONObject> {
@@ -303,14 +391,14 @@ internal suspend fun Repository.placePosts(
     }
     // 1. Desktop v6 BigPipe HTML & mbloglist — exact match for https://weibo.com/p/100101<id>
     if (canUseDesktop) {
-        if (page == 1) {
+        var detectedPl: String? = plNameHint?.takeIf(String::isNotBlank)
+        var lazyParams: Map<String, String> = emptyMap()
+        suspend fun fetchDesktopHtml(initialParams: Map<String, String>): String? {
             var targetUrl = "${ApiClient.DESKTOP}/p/$containerId"
-            var params: Map<String, String> = mapOf("feed_sort" to "filter=checkin,3", "feed_filter" to "filter=checkin,3")
-            var html: String? = null
+            var params = initialParams
             for (hop in 0..2) {
                 try {
-                    html = api.raw(targetUrl, webCookie, params, html = true).text
-                    break
+                    return api.raw(targetUrl, webCookie, params, html = true).text
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ApiHttpFailure) {
@@ -322,71 +410,105 @@ internal suspend fun Repository.placePosts(
                         params = emptyMap()
                     } else {
                         noteError("桌面页", e, targetUrl)
-                        break
+                        return null
                     }
                 } catch (e: Exception) {
                     noteError("桌面页", e, targetUrl)
-                    break
+                    return null
                 }
             }
+            return null
+        }
+        if (page == 1) {
+            val html = fetchDesktopHtml(mapOf("feed_sort" to "filter=checkin,3", "feed_filter" to "filter=checkin,3"))
             if (html != null) {
-                val (mids, detectedPl) = withContext(Dispatchers.Default) { extractPlaceBigPipe(html) }
-                if (mids.isNotEmpty()) {
-                    val posts = hydratePlaceMids(webCookie, mids).ifEmpty {
-                        if (cookie.isNotBlank() && cookie != webCookie) hydratePlaceMids(cookie, mids) else emptyList()
+                val parsed = withContext(Dispatchers.Default) { parsePlaceBigPipe(html) }
+                if (parsed.plName != null) detectedPl = parsed.plName
+                if (parsed.lazyParams.isNotEmpty()) lazyParams = parsed.lazyParams
+                if (parsed.mids.isNotEmpty()) {
+                    val posts = hydratePlaceMids(webCookie, parsed.mids).ifEmpty {
+                        if (cookie.isNotBlank() && cookie != webCookie) hydratePlaceMids(cookie, parsed.mids) else emptyList()
                     }
                     if (posts.isNotEmpty()) {
-                        return PlaceFeedResult(Page(posts, "${page + 1}"), plName = detectedPl ?: plNameHint)
+                        return PlaceFeedResult(Page(posts, "${page + 1}"), plName = detectedPl)
                     } else {
-                        diagnostics += "桌面页:mid=${mids.size}/水合0"
+                        diagnostics += "桌面页:mid=${parsed.mids.size}/水合0"
                     }
                 } else {
-                    val title = runCatching { Jsoup.parse(html).title().take(20) }.getOrDefault("")
-                    diagnostics += "桌面页:mid=0(len=${html.length}${if (title.isNotBlank()) ",$title" else ""})"
+                    val plSummary = (parsed.plName ?: parsed.domIds.firstOrNull { it.startsWith("Pl_") }).orEmpty()
+                    diagnostics += "桌面页:mid=0(len=${html.length}${if (plSummary.isNotBlank()) ",$plSummary" else ""})"
                 }
             }
         }
-        val plName = plNameHint?.takeIf(String::isNotBlank) ?: "Pl_Core_MixedFeed__4"
+        val plName = detectedPl ?: "Pl_Core_MixedFeed__4"
         val mblogUrl = "${ApiClient.DESKTOP}/p/aj/v6/mblog/mbloglist"
-        try {
-            val root = api.raw(
-                mblogUrl,
-                webCookie,
-                mapOf(
-                    "ajwvr" to "6",
-                    "domain" to "100101",
-                    "id" to containerId,
-                    "script_uri" to "/p/$containerId",
-                    "pl_name" to plName,
-                    "feed_type" to "0",
-                    "feed_sort" to "filter=checkin,3",
-                    "feed_filter" to "filter=checkin,3",
-                    "page" to "$page",
-                    "pre_page" to "$page",
-                ),
-                extraHeaders = mapOf("Referer" to "${ApiClient.DESKTOP}/p/$containerId"),
-            ).json()
-            val fragment = root.optString("data")
-            if (fragment.isNotBlank()) {
-                val mids = withContext(Dispatchers.Default) {
-                    Jsoup.parseBodyFragment(fragment).select("[action-type=feed_list_item][mid], [mid]")
-                        .map { it.attr("mid").trim() }
-                        .filter(placeMidPattern::matches)
-                        .distinct()
-                        .take(20)
+        val baseMblog = linkedMapOf(
+            "ajwvr" to "6",
+            "domain" to (lazyParams["domain"] ?: "100101"),
+            "domain_op" to (lazyParams["domain_op"] ?: lazyParams["domain"] ?: "100101"),
+            "id" to (lazyParams["id"] ?: containerId),
+            "script_uri" to (lazyParams["script_uri"] ?: "/p/$containerId"),
+            "pl_name" to plName,
+            "tab" to (lazyParams["tab"] ?: "home"),
+            "page" to "$page",
+            "pre_page" to "$page",
+            "__rnd" to "${System.currentTimeMillis()}",
+        )
+        for (extraKey in listOf("page_id", "from", "mod", "feed_filter", "feed_sort")) {
+            lazyParams[extraKey]?.takeIf(String::isNotBlank)?.let { baseMblog[extraKey] = it }
+        }
+        val variants = listOf(
+            baseMblog + mapOf("feed_type" to (lazyParams["feed_type"] ?: "1"), "pagebar" to "0", "feed_sort" to "filter=checkin,3", "feed_filter" to "filter=checkin,3"),
+            (baseMblog - "feed_sort" - "feed_filter") + mapOf("feed_type" to (lazyParams["feed_type"] ?: "1"), "pagebar" to "0"),
+            (baseMblog - "feed_sort" - "feed_filter") + mapOf("feed_type" to "0"),
+        ).distinct()
+        var lastMblogDiag = ""
+        for (queryParams in variants) {
+            try {
+                val root = api.raw(
+                    mblogUrl,
+                    webCookie,
+                    queryParams,
+                    extraHeaders = mapOf("Referer" to "${ApiClient.DESKTOP}/p/$containerId"),
+                ).json()
+                val fragment = root.optString("data")
+                if (fragment.isNotBlank()) {
+                    val mids = withContext(Dispatchers.Default) {
+                        Jsoup.parseBodyFragment(fragment).select("[action-type=feed_list_item][mid], [mid], [mrid]")
+                            .map { it.attr("mid").ifBlank { it.attr("mrid") }.trim() }
+                            .filter(placeMidPattern::matches)
+                            .distinct()
+                            .take(20)
+                    }
+                    val posts = hydratePlaceMids(webCookie, mids).ifEmpty {
+                        if (cookie.isNotBlank() && cookie != webCookie) hydratePlaceMids(cookie, mids) else emptyList()
+                    }
+                    if (posts.isNotEmpty()) return PlaceFeedResult(Page(posts, "${page + 1}"), plName = plName)
+                    lastMblogDiag = "列表:mid=${mids.size}/水合0"
+                } else {
+                    val code = root.optString("code").ifBlank { "空" }
+                    val msg = root.optString("msg").trim().take(24)
+                    lastMblogDiag = "列表:code=$code${if (msg.isNotBlank()) "($msg)" else ""}"
                 }
-                val posts = hydratePlaceMids(webCookie, mids).ifEmpty {
-                    if (cookie.isNotBlank() && cookie != webCookie) hydratePlaceMids(cookie, mids) else emptyList()
-                }
-                if (posts.isNotEmpty()) return PlaceFeedResult(Page(posts, "${page + 1}"), plName = plName)
-                diagnostics += "列表:mid=${mids.size}/水合0"
-            } else {
-                diagnostics += "列表:code=${root.optString("code").ifBlank { "空" }}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                noteError("列表", e, mblogUrl)
+                if (hitSsoLogout) break
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            noteError("列表", e, mblogUrl)
+        }
+        if (lastMblogDiag.isNotBlank()) diagnostics += lastMblogDiag
+        if (page == 1 && !hitSsoLogout) {
+            val plainHtml = fetchDesktopHtml(emptyMap())
+            if (plainHtml != null) {
+                val parsed = withContext(Dispatchers.Default) { parsePlaceBigPipe(plainHtml) }
+                if (parsed.mids.isNotEmpty()) {
+                    val posts = hydratePlaceMids(webCookie, parsed.mids).ifEmpty {
+                        if (cookie.isNotBlank() && cookie != webCookie) hydratePlaceMids(cookie, parsed.mids) else emptyList()
+                    }
+                    if (posts.isNotEmpty()) return PlaceFeedResult(Page(posts, "${page + 1}"), plName = parsed.plName ?: plName)
+                }
+            }
         }
     } else {
         diagnostics += if (cookie.isBlank()) "桌面:无Cookie" else "桌面:仅移动"
@@ -436,9 +558,9 @@ internal suspend fun Repository.placePosts(
     if (hitSsoLogout) {
         throw IOException(
             if (auxCookie.isBlank())
-                "当前登录不含完整网页会话，无法直读地点签到流。可在「设置 → 账号设置 → 辅助网页 Cookie」中补充（与原生登录共存），或用外部浏览器 / 微博 App 打开"
+                "当前登录不含完整网页会话，无法直读地点签到流。可在「设置 → 账号设置 → 辅助网页 Cookie」中补充（与原生登录共存）"
             else
-                "辅助网页 Cookie 已失效，请在「设置 → 账号设置 → 辅助网页 Cookie」中更新，或用外部浏览器 / 微博 App 打开"
+                "辅助网页 Cookie 已失效，请在「设置 → 账号设置 → 辅助网页 Cookie」中更新"
         )
     }
     val summary = diagnostics.distinct().take(4).joinToString(" | ")

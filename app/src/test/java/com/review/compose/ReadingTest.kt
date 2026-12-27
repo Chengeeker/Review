@@ -487,6 +487,24 @@ class ReadingTest {
         )
         assertEquals(VerifiedWebSession("SUB=legacy-good", false, "123"), recovered)
 
+        val lazyHtml = """<html><script>FM.view({"domid":"Pl_Core_MixedFeed__17","html":"<div onclick=\"f({a:1})\" node-type=\"lazyload\" action-data=\"domain_op=100101&feed_type=1&tab=home\"></div>"})</script></html>"""
+        val parsedLazy = parsePlaceBigPipe(lazyHtml)
+        assertEquals("Pl_Core_MixedFeed__17", parsedLazy.plName)
+        assertEquals("1", parsedLazy.lazyParams["feed_type"])
+        assertEquals("100101", parsedLazy.lazyParams["domain_op"])
+
+        val schemeRepo = sessionRepository { request ->
+            when {
+                request.url.host == "m.weibo.cn" && request.url.queryParameter("containerid") == "100101B2094750D66CAAFE419B" ->
+                    """{"ok":1,"data":{"cards":[{"scheme":"https://m.weibo.cn/p/index?containerid=100101B2094750D66CAAFE419B_-_weibofeed"}]}}"""
+                request.url.host == "m.weibo.cn" && request.url.queryParameter("containerid") == "100101B2094750D66CAAFE419B_-_weibofeed" ->
+                    """{"ok":1,"data":{"cards":[{"mblog":{"idstr":"5100000000000188","text":"此地微博动态","user":{"idstr":"1","screen_name":"路人"}}}]}}"""
+                else -> """{"ok":0}"""
+            }
+        }
+        val schemeResult = schemeRepo.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
+        assertEquals(listOf("5100000000000188"), schemeResult.page.items.map(Post::id))
+
         val tabbed = sessionRepository { request ->
             when (request.url.queryParameter("containerid")) {
                 "100101B2094750D66CAAFE419B" -> """{"ok":1,"data":{"pageInfo":{"page_title":"惠州·惠州奥林匹克体育场"},"tabsInfo":{"tabs":[{"title":"动态","tab_type":"feed","containerid":"100101B2094750D66CAAFE419B_-_feed"}]},"cards":[]}}"""
