@@ -33,11 +33,13 @@ class ReviewRoute(val key: Long, val name: String, post: Post? = null) {
 class ReviewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("preferences", 0)
     private val session = SessionStore(application)
+    private val auxSession = SessionStore(application, "aux_web_session")
     private val accountCommitLock = SessionStore.accountWrites
     private val webRecoveryLock = Mutex()
     val nativeAuth = com.review.weiboauth.WeiboAuthManager(application)
     val repository = Repository(nativeAuth)
     private var cookie by mutableStateOf("")
+    var auxWebCookie by mutableStateOf(""); private set
     var restoringWebSession by mutableStateOf(false); private set
     private var epoch = 0
     private var feedJob: Job? = null
@@ -194,14 +196,16 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
     fun updateTextScale(value: Float) { textScale = value.coerceIn(.8f, 1.5f); prefs.edit().putFloat("textScale", textScale).apply() }
     private suspend fun restoreAccount() {
         val storedUid = prefs.getString("uid", "").orEmpty()
-        val (storedCookie, loggedIn) = withContext(Dispatchers.IO) {
+        val (storedCookie, loggedIn, storedAux) = withContext(Dispatchers.IO) {
             val webCookie = session.load()
             val nativeSession=nativeAuth.hasNativeSessionFor(storedUid)
             if(webCookie.isBlank() && !nativeSession)nativeAuth.sessionReadError?.let{error(it)}
-            webCookie to (webCookie.isNotBlank() || nativeSession)
+            val aux = runCatching { auxSession.load() }.getOrDefault("")
+            Triple(webCookie, webCookie.isNotBlank() || nativeSession, aux)
         }
         cookie = storedCookie
         uid = if (loggedIn) storedUid else ""
+        auxWebCookie = if (loggedIn) storedAux else ""
     }
     suspend fun reloadPreferences(reloadAccount: Boolean = true, preserveNavigation: Boolean = false) {
         if (reloadAccount) restoreAccount()
@@ -292,13 +296,45 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
             finally { accountLoading = false }
         }
     }
+    fun saveAuxWebCookie(value: String, popOnSuccess: Boolean = false) {
+        if (accountLoading || !ready) return
+        val owner = uid
+        accountLoading = true; accountError = null
+        accountJob = viewModelScope.launch {
+            try {
+                val verified = repository.verifyCookie(value, expectedUid = owner.ifBlank { null })
+                if (uid != owner) return@launch
+                withContext(NonCancellable + Dispatchers.IO) {
+                    auxSession.save(verified.cookie, recoverUnreadable = true)
+                }
+                auxWebCookie = verified.cookie
+                notice = "已保存辅助网页 Cookie（${if (verified.mobileOnly) "移动端" else "桌面端"}），主登录保持不变"
+                if (popOnSuccess) back()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                accountError = e.message ?: "辅助 Cookie 验证失败，请确认属于当前账号"
+                if (!popOnSuccess) notice = accountError
+            } finally {
+                accountLoading = false
+            }
+        }
+    }
+    fun clearAuxWebCookie() {
+        viewModelScope.launch {
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { auxSession.clear() } }
+            auxWebCookie = ""
+            notice = "已清除辅助网页 Cookie，主登录保持不变"
+        }
+    }
     fun logout() {
         if (accountLoading) return
         accountLoading = true
         accountJob = viewModelScope.launch {
             try {
                 commitAccount("", "", false, false)
-                cookie = ""; uid = ""; configureWebSession(false)
+                withContext(NonCancellable + Dispatchers.IO) { runCatching { auxSession.clear() } }
+                cookie = ""; auxWebCookie = ""; uid = ""; configureWebSession(false)
                 changeMode(false)
                 runCatching {
                     android.webkit.CookieManager.getInstance().removeAllCookies { android.webkit.CookieManager.getInstance().flush() }
@@ -614,6 +650,7 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
         val saved = cookie
         val mobile = domain == "weibo.cn"
         if (owner.isBlank() || domain !in setOf("weibo.cn", "weibo.com")) return ""
+        if (!mobile && auxWebCookie.isNotBlank()) return auxWebCookie
         if (saved.isNotBlank() && repository.mobileOnly == mobile) return saved
         return withTimeoutOrNull(6500) {
             val native = withContext(Dispatchers.IO) { nativeAuth.restoreSession() }.takeIf { it?.get("uid") == owner }

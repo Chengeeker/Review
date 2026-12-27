@@ -93,7 +93,7 @@ internal fun SettingRow(icon: ImageVector, title: String, subtitle: String, onCl
 }
 
 @Composable
-internal fun WebLoginScreen(model: ReviewModel) {
+internal fun WebLoginScreen(model: ReviewModel, auxMode: Boolean = false) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     val webView = remember {
@@ -127,10 +127,11 @@ internal fun WebLoginScreen(model: ReviewModel) {
         Row(Modifier.fillMaxWidth().reviewPageHeader().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = hapticClick(model::back)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回账号") }
-            Text("网页登录", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(if (auxMode) "获取辅助网页 Cookie" else "网页登录", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = hapticClick {
                 CookieManager.getInstance().flush()
-                model.login(CookieManager.getInstance().getCookie("https://weibo.com/").orEmpty())
+                val cookies = CookieManager.getInstance().getCookie("https://weibo.com/").orEmpty()
+                if (auxMode) model.saveAuxWebCookie(cookies, popOnSuccess = true) else model.login(cookies)
             }, enabled = !model.accountLoading) { Text("完成并验证") }
         }
         if (model.accountLoading) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -211,7 +211,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                                 when (parts[0]) {
                                     "root" -> RootPages(model, gallery)
                                     "account" -> AccountScreen(model)
-                                    "webLogin" -> WebLoginScreen(model)
+                                    "webLogin" -> WebLoginScreen(model, auxMode = parts.getOrNull(1) == "aux")
                                     "detail" -> DetailScreen(model, gallery, route.post)
                                     "search" -> SearchScreen(model, gallery)
                                     "searchResults" -> SearchResultsScreen(android.net.Uri.decode(parts.drop(1).joinToString(":")), gallery)

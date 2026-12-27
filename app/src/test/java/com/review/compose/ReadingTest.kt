@@ -433,6 +433,39 @@ class ReadingTest {
         assertTrue(failure.message.orEmpty().contains("432"))
         assertTrue(failure.message.orEmpty().contains("桌面页"))
 
+        val auxRepo = sessionRepository { request ->
+            assertEquals("SUB=full-web; SUBP=full-p", request.header("Cookie"))
+            when (request.url.encodedPath) {
+                "/p/100101B2094750D66CAAFE419B" -> bigPipe
+                "/ajax/statuses/show" -> {
+                    val mid = request.url.queryParameter("id").orEmpty()
+                    """{"idstr":"$mid","text_raw":"辅助会话 $mid","user":{"idstr":"1","screen_name":"跑友"}}"""
+                }
+                else -> """{"ok":0}"""
+            }
+        }
+        val auxResult = auxRepo.placePosts("SUB=native-short", "B2094750D66CAAFE419B", 1, auxCookie = "SUB=full-web; SUBP=full-p")
+        assertEquals(listOf("5100000000000099", "5100000000000098"), auxResult.page.items.map(Post::id))
+
+        val ssoRedirect = Repository()
+        val ssoClient = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(302).message("Found")
+                .header("Location", "https://login.sina.com.cn/sso/logout.php")
+                .body("".toResponseBody()).build()
+        }.build()
+        ApiClient::class.java.getDeclaredField("client").apply { isAccessible = true }.set(ssoRedirect.api, ssoClient)
+        val ssoErr = try {
+            ssoRedirect.placePosts("SUB=native-short", "B2094750D66CAAFE419B", 1)
+            null
+        } catch (e: java.io.IOException) { e }
+        assertTrue(ssoErr?.message.orEmpty().contains("辅助网页 Cookie"))
+
+        val auxExpiredErr = try {
+            ssoRedirect.placePosts("SUB=native-short", "B2094750D66CAAFE419B", 1, auxCookie = "SUB=old-web")
+            null
+        } catch (e: java.io.IOException) { e }
+        assertTrue(auxExpiredErr?.message.orEmpty().contains("已失效"))
+
         val tabbed = sessionRepository { request ->
             when (request.url.queryParameter("containerid")) {
                 "100101B2094750D66CAAFE419B" -> """{"ok":1,"data":{"pageInfo":{"page_title":"惠州·惠州奥林匹克体育场"},"tabsInfo":{"tabs":[{"title":"动态","tab_type":"feed","containerid":"100101B2094750D66CAAFE419B_-_feed"}]},"cards":[]}}"""

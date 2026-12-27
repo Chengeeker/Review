@@ -69,6 +69,12 @@ fun SettingsScreen(model: ReviewModel) {
                 Preference("检测账号凭据有效性", Icons.Outlined.VerifiedUser, "${model.me?.name ?: "已登录用户"} · UID ${model.uid}") {
                     model.mutate { model.checkAccount() }
                 }
+                Preference(
+                    "辅助网页 Cookie",
+                    Icons.Outlined.Language,
+                    if (model.auxWebCookie.isNotBlank()) "已配置 · 仅用于地点等网页界面（可随时替换）"
+                    else "可选 · 与原生登录共存，用于地点签到页等网页界面",
+                ) { dialog = "auxCookie" }
                 if (model.sessionCookie.isBlank()) Preference("导入 Cookie", Icons.Outlined.Key) { open("account") }
                 else Preference("导出账号凭据 / Cookie", Icons.Outlined.Key) { dialog = "export" }
                 Preference("退出登录", Icons.Outlined.Logout) { dialog = "logout" }
@@ -85,11 +91,70 @@ fun SettingsScreen(model: ReviewModel) {
         "about" -> AboutDialog { dialog = "" }
         "export" -> AccountCredentialsSheet(model.me?.name.orEmpty(), model.uid, model.sessionCookie,
             onCopied = { model.notice = it }, onDismiss = { dialog = "" })
+        "auxCookie" -> AuxWebCookieSheet(
+            configured = model.auxWebCookie.isNotBlank(),
+            busy = model.accountLoading,
+            error = model.accountError,
+            onSave = { value -> model.saveAuxWebCookie(value); dialog = "" },
+            onWebLogin = { dialog = ""; model.navigate("webLogin:aux") },
+            onClear = { model.clearAuxWebCookie(); dialog = "" },
+            onDismiss = { dialog = "" },
+        )
         "logout" -> ReviewAlertDialog(onDismissRequest = { dialog = "" }, title = { Text("确认退出登录？") },
             text = { Text("退出登录后将彻底清理本地所有 Cookie、会话凭据及 WebView 状态。") },
             confirmButton = { TextButton(onClick = hapticClick { model.logout(); dialog = "" }) { Text("退出") } },
             dismissButton = { TextButton(onClick = hapticClick { dialog = "" }) { Text("取消") } })
     }
+}
+
+@Composable
+private fun AuxWebCookieSheet(
+    configured: Boolean,
+    busy: Boolean,
+    error: String?,
+    onSave: (String) -> Unit,
+    onWebLogin: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by remember { mutableStateOf("") }
+    ReviewAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("辅助网页 Cookie") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "与当前原生登录独立共存，不会覆盖主账号。过期后可随时替换或清除，仅用于地点签到页、内置网页等需要完整 weibo.com 网页会话的界面。",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it.take(32768) },
+                    placeholder = { Text("粘贴完整 weibo.com Cookie（含 SUB、SUBP 等）", fontSize = 12.5.sp) },
+                    minLines = 3,
+                    maxLines = 5,
+                    enabled = !busy,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp, fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.takeIf(String::isNotBlank)?.let {
+                    Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = hapticClick(onWebLogin), enabled = !busy) { Text("网页登录获取", fontSize = 12.5.sp) }
+                    if (configured) TextButton(onClick = hapticClick(onClear), enabled = !busy) { Text("清除", fontSize = 12.5.sp) }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = hapticClick { if (value.isNotBlank()) onSave(value) },
+                enabled = value.isNotBlank() && !busy,
+            ) { Text("验证并保存") }
+        },
+        dismissButton = { TextButton(onClick = hapticClick(onDismiss)) { Text("取消") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

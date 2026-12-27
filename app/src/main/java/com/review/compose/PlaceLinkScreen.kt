@@ -1,6 +1,8 @@
 package com.review.compose
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Place
@@ -270,12 +272,16 @@ internal suspend fun Repository.placePosts(
     id: String,
     page: Int,
     plNameHint: String? = null,
+    auxCookie: String = "",
 ): PlaceFeedResult {
     require(id.matches(Regex("[A-Za-z0-9]{8,48}"))) { "地点标识无效" }
     val containerId = "100101$id"
     val containers = listOf(containerId, "2306570042$id")
     var fallback: PlaceFeedResult? = null
     val diagnostics = mutableListOf<String>()
+    val webCookie = auxCookie.ifBlank { cookie }
+    val canUseDesktop = auxCookie.isNotBlank() || (!mobileOnly && cookie.isNotBlank())
+    var hitSsoLogout = false
     fun record(result: PlaceFeedResult) {
         if (fallback == null || (fallback?.info == null && result.info != null)) fallback = result
     }
@@ -286,6 +292,7 @@ internal suspend fun Repository.placePosts(
         }
         is ApiHttpFailure -> {
             val target = if (baseUrl.isNotBlank()) redirectSummary(baseUrl, e.redirect) else ""
+            if (target.contains("sso/logout")) hitSsoLogout = true
             if (target.isNotBlank()) "HTTP ${e.status}→$target" else "HTTP ${e.status}"
         }
         else -> e.message?.trim()?.take(40)?.takeIf {
@@ -297,14 +304,14 @@ internal suspend fun Repository.placePosts(
         if (detail.isNotBlank()) diagnostics += "$source:$detail"
     }
     // 1. Desktop v6 BigPipe HTML & mbloglist — exact match for https://weibo.com/p/100101<id>
-    if (!mobileOnly && cookie.isNotBlank()) {
+    if (canUseDesktop) {
         if (page == 1) {
             var targetUrl = "${ApiClient.DESKTOP}/p/$containerId"
             var params: Map<String, String> = mapOf("feed_sort" to "filter=checkin,3", "feed_filter" to "filter=checkin,3")
             var html: String? = null
             for (hop in 0..2) {
                 try {
-                    html = api.raw(targetUrl, cookie, params, html = true).text
+                    html = api.raw(targetUrl, webCookie, params, html = true).text
                     break
                 } catch (e: CancellationException) {
                     throw e
@@ -327,7 +334,9 @@ internal suspend fun Repository.placePosts(
             if (html != null) {
                 val (mids, detectedPl) = withContext(Dispatchers.Default) { extractPlaceBigPipe(html) }
                 if (mids.isNotEmpty()) {
-                    val posts = hydratePlaceMids(cookie, mids)
+                    val posts = hydratePlaceMids(webCookie, mids).ifEmpty {
+                        if (cookie.isNotBlank() && cookie != webCookie) hydratePlaceMids(cookie, mids) else emptyList()
+                    }
                     if (posts.isNotEmpty()) {
                         return PlaceFeedResult(Page(posts, "${page + 1}"), plName = detectedPl ?: plNameHint)
                     } else {
@@ -344,7 +353,7 @@ internal suspend fun Repository.placePosts(
         try {
             val root = api.raw(
                 mblogUrl,
-                cookie,
+                webCookie,
                 mapOf(
                     "ajwvr" to "6",
                     "domain" to "100101",
@@ -368,7 +377,9 @@ internal suspend fun Repository.placePosts(
                         .distinct()
                         .take(20)
                 }
-                val posts = hydratePlaceMids(cookie, mids)
+                val posts = hydratePlaceMids(webCookie, mids).ifEmpty {
+                    if (cookie.isNotBlank() && cookie != webCookie) hydratePlaceMids(cookie, mids) else emptyList()
+                }
                 if (posts.isNotEmpty()) return PlaceFeedResult(Page(posts, "${page + 1}"), plName = plName)
                 diagnostics += "列表:mid=${mids.size}/水合0"
             } else {
@@ -410,7 +421,7 @@ internal suspend fun Repository.placePosts(
         }
     }
     for (cid in containers) {
-        tryContainer("移动", cid) { target -> placeContainerJson(cookie, target, page) }?.let {
+        tryContainer("移动", cid) { target -> placeContainerJson(webCookie, target, page) }?.let {
             if (it.page.items.isNotEmpty()) return it else record(it)
         }
     }
@@ -424,16 +435,26 @@ internal suspend fun Repository.placePosts(
         if (it.page.items.isNotEmpty()) return it else record(it)
     }
     fallback?.let { return it }
+    if (hitSsoLogout) {
+        throw IOException(
+            if (auxCookie.isBlank())
+                "当前登录不含完整网页会话，无法直读地点签到流。可在「设置 → 账号设置 → 辅助网页 Cookie」中补充（与原生登录共存），或用外部浏览器 / 微博 App 打开"
+            else
+                "辅助网页 Cookie 已失效，请在「设置 → 账号设置 → 辅助网页 Cookie」中更新，或用外部浏览器 / 微博 App 打开"
+        )
+    }
     val summary = diagnostics.distinct().take(4).joinToString(" | ")
     val suffix = if (summary.isNotBlank()) "（$summary）" else ""
     throw IOException("暂无法读取该地点的帖子列表$suffix")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media>, Int) -> Unit) {
     val model = LocalReview.current
     val context = LocalContext.current
     val cookie = model.sessionCookie
+    val auxCookie = model.auxWebCookie
     val hint = remember(id, titleHint) { cleanPlaceHint(titleHint).ifBlank { cachedPlaceTitle(id) } }
     var place by remember(id, model.uid) { mutableStateOf<JSONObject?>(null) }
     var feedInfo by remember(id, model.uid) { mutableStateOf<JSONObject?>(null) }
@@ -456,14 +477,24 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
     val checkins = detail?.optLong("checkin_user_num")?.takeIf { it > 0 }
         ?: feedInfo?.optLong("checkin_user_num")?.takeIf { it > 0 }
     val searchableTitle = detail?.optString("title").orEmpty().ifBlank { hint }.ifBlank { cachedPlaceTitle(id) }
-    val openWeb = { model.navigate("browser:${android.net.Uri.encode(placeWebUrl(id, model.repository.mobileOnly))}") }
+    val openInAppWeb = { model.navigate("browser:${Uri.encode(placeWebUrl(id, model.repository.mobileOnly && auxCookie.isBlank()))}") }
+    val openExternal = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(placeWebUrl(id, false))))
+        }.onFailure { model.notice = "未找到可用的浏览器" }
+    }
+    val openWeibo = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("sinaweibo://pageinfo?containerid=100101$id")))
+        }.onFailure { model.notice = "未找到微博应用" }
+    }
     PagedContent(
-        identity = "place:$id:${model.uid}:${model.demo}:${cookie.isNotBlank()}",
+        identity = "place:$id:${model.uid}:${model.demo}:${cookie.isNotBlank()}:${auxCookie.hashCode()}",
         load = { cursor ->
             if (model.demo) Page(emptyList())
             else {
                 val page = cursor.toInt().coerceAtLeast(1)
-                val result = model.repository.placePosts(cookie, id, page, feedPlName)
+                val result = model.repository.placePosts(cookie, id, page, feedPlName, auxCookie = auxCookie)
                 result.plName?.let { feedPlName = it }
                 result.info?.let { info ->
                     if (feedInfo == null || feedInfo?.optString("address").isNullOrBlank()) feedInfo = info
@@ -484,18 +515,28 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
                         }
                         if (address.isNotBlank()) Text(address, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         checkins?.let { Text("$it 人签到", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(
-                                onClick = hapticClick(openWeb),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                onClick = hapticClick(openInAppWeb),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier.height(34.dp),
-                            ) { Text("在网页中查看", fontSize = 13.sp) }
+                            ) { Text("在网页中查看", fontSize = 12.5.sp) }
+                            OutlinedButton(
+                                onClick = hapticClick(openExternal),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) { Text("外部浏览器", fontSize = 12.5.sp) }
+                            OutlinedButton(
+                                onClick = hapticClick(openWeibo),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) { Text("微博打开", fontSize = 12.5.sp) }
                             if (searchableTitle.isNotBlank()) {
                                 OutlinedButton(
                                     onClick = hapticClick { model.openSearchResults(searchableTitle) },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier.height(34.dp),
-                                ) { Text("搜索相关微博", fontSize = 13.sp) }
+                                ) { Text("搜索相关微博", fontSize = 12.5.sp) }
                             }
                         }
                     }
@@ -510,7 +551,7 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
             ) {
                 Icon(Icons.Outlined.Place, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outlineVariant)
                 Text("该地点暂无公开微博", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = hapticClick(openWeb)) { Text("在网页中查看") }
+                FilledTonalButton(onClick = hapticClick(openExternal)) { Text("外部浏览器打开") }
             }
         },
     ) { PostRow(it, gallery) }
