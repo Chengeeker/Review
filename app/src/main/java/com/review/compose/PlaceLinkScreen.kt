@@ -14,8 +14,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.jsoup.Jsoup
 import java.io.IOException
 
 internal fun placeRegionCode(id: String): String? = Regex("80086([1-9][0-9]{5})0{8}")
@@ -30,13 +34,49 @@ internal suspend fun placeRegionName(context: Context, id: String): String {
     }
 }
 
-internal fun placeWebUrl(id: String): String = "https://m.weibo.cn/p/index?containerid=100101$id"
+internal fun placeWebUrl(id: String, mobile: Boolean = false): String =
+    if (mobile) "https://m.weibo.cn/p/index?containerid=100101$id"
+    else "https://weibo.com/p/100101$id?feed_sort=filter%3Dcheckin%2C3&feed_filter=filter%3Dcheckin%2C3"
 
 private fun cleanPlaceHint(raw: String): String = raw.trim().removePrefix("📍").trim().takeIf {
     it.length in 2..80 && it !in setOf("网页链接", "微博", "地点", "地理位置", "查看地点") && !it.contains("://")
 }.orEmpty()
 
-internal data class PlaceFeedResult(val page: Page<Post>, val info: JSONObject? = null)
+internal data class PlaceFeedResult(val page: Page<Post>, val info: JSONObject? = null, val plName: String? = null)
+
+private val placeMidPattern = Regex("^[0-9]{8,24}$")
+
+internal fun extractPlaceBigPipe(html: String): Pair<List<String>, String?> {
+    val doc = Jsoup.parse(html)
+    val mids = mutableListOf<String>()
+    var detectedPl: String? = null
+    for (script in doc.select("script")) {
+        val body = script.data()
+        val start = body.indexOf("FM.view(")
+        val end = body.lastIndexOf(')')
+        if (start < 0 || end <= start + 8) continue
+        val obj = runCatching { JSONObject(body.substring(start + 8, end).trim()) }.getOrNull() ?: continue
+        val domId = obj.optString("domid")
+        val fragment = obj.optString("html")
+        if (fragment.isBlank()) continue
+        if (domId.contains("MixedFeed", ignoreCase = true) || fragment.contains("feed_list_item")) {
+            val found = Jsoup.parseBodyFragment(fragment).select("[action-type=feed_list_item][mid], [mid]")
+                .map { it.attr("mid").trim() }
+                .filter(placeMidPattern::matches)
+            if (found.isNotEmpty()) {
+                if (detectedPl == null && domId.contains("MixedFeed", ignoreCase = true)) detectedPl = domId
+                mids += found
+            }
+        }
+    }
+    if (mids.isEmpty()) {
+        doc.select("[action-type=feed_list_item][mid], [mid]").forEach { el ->
+            val mid = el.attr("mid").trim()
+            if (placeMidPattern.matches(mid)) mids += mid
+        }
+    }
+    return mids.distinct().take(20) to detectedPl
+}
 
 internal fun placeInfoFrom(root: JSONObject, id: String): JSONObject? {
     val data = root.optJSONObject("data") ?: root
@@ -106,6 +146,27 @@ private suspend fun Repository.placeContainerJson(cookie: String, containerId: S
             extraHeaders = placeMobileHeaders(containerId),
         ).json()
     )
+}
+
+private suspend fun Repository.hydratePlaceMids(cookie: String, mids: List<String>): List<Post> {
+    if (mids.isEmpty()) return emptyList()
+    val rows = mutableListOf<JSONObject>()
+    for (batch in mids.chunked(4)) {
+        rows += coroutineScope {
+            batch.map { mid ->
+                async {
+                    try {
+                        get("/ajax/statuses/show", cookie, mapOf("id" to mid))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: IOException) {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+    return if (rows.isEmpty()) emptyList() else parsePosts(cookie, rows).distinctBy(Post::id)
 }
 
 /** Lightweight lookup for passive inline rendering; avoids nativeGet so it can never trip readRetryAt. */
@@ -179,9 +240,15 @@ internal suspend fun Repository.linkedPlace(cookie: String, id: String, queries:
     throw IOException("服务暂未返回这个地点的资料")
 }
 
-internal suspend fun Repository.placePosts(cookie: String, id: String, page: Int): PlaceFeedResult {
+internal suspend fun Repository.placePosts(
+    cookie: String,
+    id: String,
+    page: Int,
+    plNameHint: String? = null,
+): PlaceFeedResult {
     require(id.matches(Regex("[A-Za-z0-9]{8,48}"))) { "地点标识无效" }
-    val containers = listOf("100101$id", "2306570042$id")
+    val containerId = "100101$id"
+    val containers = listOf(containerId, "2306570042$id")
     var fallback: PlaceFeedResult? = null
     var lastDetail: String? = null
     fun record(result: PlaceFeedResult) {
@@ -200,6 +267,68 @@ internal suspend fun Repository.placePosts(cookie: String, id: String, page: Int
         }
         if (detail.isNotBlank()) lastDetail = detail
     }
+    // 1. Desktop v6 BigPipe HTML & mbloglist — exact match for https://weibo.com/p/100101<id>
+    if (!mobileOnly && cookie.isNotBlank()) {
+        if (page == 1) {
+            try {
+                val html = api.raw(
+                    "${ApiClient.DESKTOP}/p/$containerId",
+                    cookie,
+                    mapOf("feed_sort" to "filter=checkin,3", "feed_filter" to "filter=checkin,3"),
+                    html = true,
+                ).text
+                val (mids, detectedPl) = withContext(Dispatchers.Default) { extractPlaceBigPipe(html) }
+                if (mids.isNotEmpty()) {
+                    val posts = hydratePlaceMids(cookie, mids)
+                    if (posts.isNotEmpty()) {
+                        return PlaceFeedResult(Page(posts, "${page + 1}"), plName = detectedPl ?: plNameHint)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                noteError(e)
+            }
+        }
+        val plName = plNameHint?.takeIf(String::isNotBlank) ?: "Pl_Core_MixedFeed__4"
+        try {
+            val root = api.raw(
+                "${ApiClient.DESKTOP}/p/aj/v6/mblog/mbloglist",
+                cookie,
+                mapOf(
+                    "ajwvr" to "6",
+                    "domain" to "100101",
+                    "id" to containerId,
+                    "script_uri" to "/p/$containerId",
+                    "pl_name" to plName,
+                    "feed_type" to "0",
+                    "feed_sort" to "filter=checkin,3",
+                    "feed_filter" to "filter=checkin,3",
+                    "page" to "$page",
+                    "pre_page" to "$page",
+                ),
+                extraHeaders = mapOf("Referer" to "${ApiClient.DESKTOP}/p/$containerId"),
+            ).json()
+            val fragment = root.optString("data")
+            if (fragment.isNotBlank()) {
+                val mids = withContext(Dispatchers.Default) {
+                    Jsoup.parseBodyFragment(fragment).select("[action-type=feed_list_item][mid], [mid]")
+                        .map { it.attr("mid").trim() }
+                        .filter(placeMidPattern::matches)
+                        .distinct()
+                        .take(20)
+                }
+                val posts = hydratePlaceMids(cookie, mids)
+                val result = PlaceFeedResult(Page(posts, if (posts.isEmpty()) "0" else "${page + 1}"), plName = plName)
+                if (posts.isNotEmpty()) return result else record(result)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            noteError(e)
+        }
+    }
+    // 2. Mobile PWA container API (100101 & 2306570042 + tabsInfo follow)
     suspend fun tryContainer(currentCid: String, fetch: suspend (String) -> JSONObject?): PlaceFeedResult? {
         return try {
             val root = fetch(currentCid) ?: return null
@@ -226,22 +355,22 @@ internal suspend fun Repository.placePosts(cookie: String, id: String, page: Int
             null
         }
     }
-    for (containerId in containers) {
-        tryContainer(containerId) { cid -> nativeGet("cardlist", mapOf("containerid" to cid, "page" to "$page")) }?.let {
+    for (cid in containers) {
+        tryContainer(cid) { target -> placeContainerJson(cookie, target, page) }?.let {
+            if (it.page.items.isNotEmpty()) return it else record(it)
+        }
+    }
+    // 3. Native API fallback (optional; never trips global readRetryAt)
+    for (cid in containers) {
+        tryContainer(cid) { target -> nativeGet("cardlist", mapOf("containerid" to target, "page" to "$page")) }?.let {
             if (it.page.items.isNotEmpty()) return it else record(it)
         }
     }
     tryContainer(id) { poi -> nativeGet("place/poi_timeline", mapOf("poiid" to poi, "page" to "$page", "count" to "20")) }?.let {
         if (it.page.items.isNotEmpty()) return it else record(it)
     }
-    for (containerId in containers) {
-        tryContainer(containerId) { cid -> placeContainerJson(cookie, cid, page) }?.let {
-            if (it.page.items.isNotEmpty()) return it else record(it)
-        }
-    }
     fallback?.let { return it }
     val suffix = lastDetail?.let { "（$it）" }.orEmpty()
-    // Never propagate a single container endpoint's 302/403/432 as a fake account-expiration error.
     throw IOException("暂无法通过接口读取该地点的帖子列表$suffix，可点上方按钮在网页中查看")
 }
 
@@ -253,6 +382,7 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
     val hint = remember(id, titleHint) { cleanPlaceHint(titleHint).ifBlank { cachedPlaceTitle(id) } }
     var place by remember(id, model.uid) { mutableStateOf<JSONObject?>(null) }
     var feedInfo by remember(id, model.uid) { mutableStateOf<JSONObject?>(null) }
+    var feedPlName by remember(id, model.uid) { mutableStateOf<String?>(null) }
     LaunchedEffect(id, model.uid, cookie, model.restoringWebSession, hint) {
         if (model.restoringWebSession || model.demo) return@LaunchedEffect
         try {
@@ -271,14 +401,15 @@ internal fun PlaceLinkScreen(id: String, titleHint: String, gallery: (List<Media
     val checkins = detail?.optLong("checkin_user_num")?.takeIf { it > 0 }
         ?: feedInfo?.optLong("checkin_user_num")?.takeIf { it > 0 }
     val searchableTitle = detail?.optString("title").orEmpty().ifBlank { hint }.ifBlank { cachedPlaceTitle(id) }
-    val openWeb = { model.navigate("browser:${android.net.Uri.encode(placeWebUrl(id))}") }
+    val openWeb = { model.navigate("browser:${android.net.Uri.encode(placeWebUrl(id, model.repository.mobileOnly))}") }
     PagedContent(
         identity = "place:$id:${model.uid}:${model.demo}:${cookie.isNotBlank()}",
         load = { cursor ->
             if (model.demo) Page(emptyList())
             else {
                 val page = cursor.toInt().coerceAtLeast(1)
-                val result = model.repository.placePosts(cookie, id, page)
+                val result = model.repository.placePosts(cookie, id, page, feedPlName)
+                result.plName?.let { feedPlName = it }
                 result.info?.let { info ->
                     if (feedInfo == null || feedInfo?.optString("address").isNullOrBlank()) feedInfo = info
                 }

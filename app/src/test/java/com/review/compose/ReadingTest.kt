@@ -364,17 +364,44 @@ class ReadingTest {
         assertEquals("100101B2094750D66CAAFE419B", normalized.optString("page_id"))
         assertEquals("B2094750D66CAAFE419B", linkPlaceId(normalized))
 
+        assertEquals("https://weibo.com/p/100101B2094750D66CAAFE419B?feed_sort=filter%3Dcheckin%2C3&feed_filter=filter%3Dcheckin%2C3", placeWebUrl("B2094750D66CAAFE419B"))
+        assertEquals("https://m.weibo.cn/p/index?containerid=100101B2094750D66CAAFE419B", placeWebUrl("B2094750D66CAAFE419B", mobile = true))
+
+        val bigPipe = """<html><script>FM.view({"domid":"Pl_Core_MixedFeed__4","html":"<div action-type=\"feed_list_item\" mid=\"5100000000000099\"></div><div action-type=\"feed_list_item\" mid=\"5100000000000098\"></div>"})</script></html>"""
+        val (extractedMids, detectedPl) = extractPlaceBigPipe(bigPipe)
+        assertEquals(listOf("5100000000000099", "5100000000000098"), extractedMids)
+        assertEquals("Pl_Core_MixedFeed__4", detectedPl)
+
+        val desktopRepo = sessionRepository { request ->
+            when (request.url.encodedPath) {
+                "/p/100101B2094750D66CAAFE419B" -> bigPipe
+                "/ajax/statuses/show" -> {
+                    val mid = request.url.queryParameter("id").orEmpty()
+                    """{"idstr":"$mid","text_raw":"场馆签到 $mid","user":{"idstr":"1","screen_name":"明信片旅行"}}"""
+                }
+                "/p/aj/v6/mblog/mbloglist" -> {
+                    assertEquals("Pl_Core_MixedFeed__4", request.url.queryParameter("pl_name"))
+                    """{"code":"100000","data":"<div action-type=\"feed_list_item\" mid=\"5100000000000097\"></div>"}"""
+                }
+                else -> """{"ok":0}"""
+            }
+        }
+        val desktopPage1 = desktopRepo.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
+        assertEquals(listOf("5100000000000099", "5100000000000098"), desktopPage1.page.items.map(Post::id))
+        assertEquals("Pl_Core_MixedFeed__4", desktopPage1.plName)
+        val desktopPage2 = desktopRepo.placePosts("SUB=active", "B2094750D66CAAFE419B", 2, desktopPage1.plName)
+        assertEquals(listOf("5100000000000097"), desktopPage2.page.items.map(Post::id))
+
         val mobileRepo = sessionRepository { request ->
             assertEquals("m.weibo.cn", request.url.host)
             assertEquals("/api/container/getIndex", request.url.encodedPath)
             assertEquals("100101B2094750D66CAAFE419B", request.url.queryParameter("containerid"))
             """{"ok":1,"data":{"pageInfo":{"page_title":"示例地点","desc":"北京市朝阳区"},"cards":[{"card_type":9,"mblog":{"idstr":"5100000000000001","text_raw":"打卡","user":{"idstr":"1","screen_name":"旅行者"}}}]}}"""
-        }
+        }.apply { mobileOnly = true }
         val mobileResult = mobileRepo.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
         assertEquals("示例地点", mobileResult.info?.optString("title"))
         assertEquals(listOf("5100000000000001"), mobileResult.page.items.map(Post::id))
 
-        assertEquals("https://m.weibo.cn/p/index?containerid=100101B2094750D66CAAFE419B", placeWebUrl("B2094750D66CAAFE419B"))
         val checkinFallback = sessionRepository(
             status = { if (it.url.queryParameter("containerid") == "100101B2094750D66CAAFE419B") 432 else 200 },
             body = { request ->
@@ -387,7 +414,7 @@ class ReadingTest {
                     """{"ok":1,"data":{"pageInfo":{"page_title":"惠州奥体"},"cards":[{"card_type":9,"mblog":{"idstr":"5100000000000002","text_raw":"打卡微博","user":{"idstr":"2","screen_name":"路人"}}}]}}"""
                 }
             },
-        )
+        ).apply { mobileOnly = true }
         val checkinResult = checkinFallback.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
         assertEquals(listOf("5100000000000002"), checkinResult.page.items.map(Post::id))
         assertEquals("惠州奥体", checkinResult.info?.optString("title"))
@@ -408,7 +435,7 @@ class ReadingTest {
                 "100101B2094750D66CAAFE419B_-_feed" -> """{"ok":1,"data":{"cards":[{"card_type":9,"mblog":{"idstr":"5100000000000003","text_raw":"场馆动态","user":{"idstr":"3","screen_name":"观众"}}}]}}"""
                 else -> """{"ok":0}"""
             }
-        }
+        }.apply { mobileOnly = true }
         val tabbedResult = tabbed.placePosts("SUB=active", "B2094750D66CAAFE419B", 1)
         assertEquals(listOf("5100000000000003"), tabbedResult.page.items.map(Post::id))
         assertEquals("惠州·惠州奥林匹克体育场", tabbedResult.info?.optString("title"))
