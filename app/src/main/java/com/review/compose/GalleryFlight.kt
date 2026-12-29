@@ -10,12 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.*
-import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -29,9 +30,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionOnScreen
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -39,8 +38,32 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-internal data class GalleryAnchor(val bounds: Rect, val visible: Rect, val obscured: Float = 0f) {
+internal class GalleryBackdropFlight(
+    val flight: GalleryFlight,
+    val scrimAlpha: () -> Float,
+    val position: () -> Float,
+)
+
+internal fun galleryChromeAlpha(scrim: Float): Float {
+    val t = (scrim / 0.6f).coerceIn(0f, 1f)
+    return 1f - t * t * (3f - 2f * t)
+}
+
+internal fun Modifier.galleryChromeFade(backdrop: ReviewBackdrop?): Modifier =
+    if (backdrop == null) this else graphicsLayer {
+        val scrim = backdrop.galleryFlight?.scrimAlpha?.invoke() ?: backdrop.galleryDragScrim?.invoke()
+        alpha = if (scrim != null) galleryChromeAlpha(scrim) else 1f
+    }
+
+internal data class GalleryAnchor(
+    val bounds: Rect,
+    val visible: Rect,
+    val obscured: Float = 0f,
+    val inWindow: Rect = visible,
+) {
     val retainedHeight: Float get() = if (obscured > 0f) visible.top - bounds.top else 0f
+
+    fun hostedClipTo(destination: Rect, fraction: Float): Rect = lerp(inWindow, destination, fraction)
 
     // Travel on the full image plane. Reveal the portion above the bar only on the fullscreen
     // half of the flight. Reversing at any progress must produce exactly the same clip.
@@ -60,10 +83,14 @@ internal fun galleryAnchor(bounds: Rect, visible: Rect, header: Rect?): GalleryA
     // Only the page's top overlay can mask the upper edge. Ancestor clipping still applies.
     if (header == null || header.isEmpty || header.top > visible.top || header.bottom <= visible.top ||
         header.left >= visible.right || header.right <= visible.left
-    ) return GalleryAnchor(bounds, visible)
+    ) return GalleryAnchor(bounds, visible, inWindow = visible)
     if (header.bottom >= visible.bottom) return null
-    return GalleryAnchor(bounds, Rect(visible.left, header.bottom, visible.right, visible.bottom),
-        header.bottom - visible.top)
+    return GalleryAnchor(
+        bounds,
+        Rect(visible.left, header.bottom, visible.right, visible.bottom),
+        header.bottom - visible.top,
+        inWindow = visible,
+    )
 }
 
 private fun LayoutCoordinates.visibleOnScreen(): Rect? {
@@ -86,20 +113,16 @@ internal fun Modifier.gallerySource(source: GalleryOrigin): Modifier {
         source.coordinates = it
         source.page = page
     }.graphicsLayer {
-        val strip = if (source.covered) source.retainedHeight else 0f
-        alpha = if (source.covered && strip <= 0f) 0f else 1f
-        // Preserve real thumbnail pixels behind translucent glass, without painting them twice.
-        clip = strip > 0f
-        shape = if (strip > 0f) HeaderStrip(strip) else RectangleShape
+        alpha = if (source.covered) 0f else 1f
     }
 }
 
-private class HeaderStrip(private val height: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Rectangle(Rect(0f, 0f, size.width, height.coerceIn(0f, size.height)))
-}
-
-internal data class GalleryPlane(val bitmap: Bitmap, val rect: Rect, val viewport: Rect)
+internal data class GalleryPlane(
+    val bitmap: Bitmap,
+    val rect: Rect,
+    val viewport: Rect,
+    val imageBitmap: ImageBitmap = bitmap.asImageBitmap(),
+)
 internal data class GalleryFlight(val source: GalleryOrigin, val anchor: GalleryAnchor, val plane: GalleryPlane)
 
 internal class GalleryOrigin(val radius: Dp, val crop: Boolean = true) {
@@ -137,27 +160,62 @@ internal fun galleryDoubleTapFocus(viewport: Size, image: Size?, scale: Float, p
     return if (drawn.contains(tap)) tap - center - Offset(0f, dragY) else Offset.Zero
 }
 
-@Composable
-internal fun GalleryFlightImage(flight: GalleryFlight, screenOrigin: Offset, position: Float) {
-    val bitmap = remember(flight.plane.bitmap) { flight.plane.bitmap.asImageBitmap() }
-    Canvas(Modifier.fillMaxSize()) {
-        val fraction = FastOutSlowInEasing.transform(position)
-        val source = flight.anchor.bounds.translate(-screenOrigin)
-        val destination = flight.plane.rect.translate(-screenOrigin)
-        val viewport = flight.plane.viewport.translate(-screenOrigin)
-        val destinationClip = destination.intersect(viewport).takeUnless { it.isEmpty } ?: viewport
-        val sourcePlane = galleryImagePlane(source, Size(bitmap.width.toFloat(), bitmap.height.toFloat()), crop = flight.source.crop)
-        val image = lerp(sourcePlane, destination, fraction)
-        val frame = lerp(source, destinationClip, fraction)
-        val clip = flight.anchor.clipTo(destinationClip.translate(screenOrigin), fraction).translate(-screenOrigin)
-        if (clip.isEmpty) return@Canvas
-        val radius = (flight.source.radius.toPx() * (1f - fraction)).coerceAtMost(minOf(frame.width, frame.height) / 2)
-        clipRect(clip.left, clip.top, clip.right, clip.bottom) {
-            clipPath(Path().apply { addRoundRect(RoundRect(frame, CornerRadius(radius))) }) {
-                translate(image.left, image.top) {
-                    scale(image.width / bitmap.width, image.height / bitmap.height, Offset.Zero) { drawImage(bitmap) }
-                }
+internal fun DrawScope.drawGalleryFlight(
+    flight: GalleryFlight,
+    screenOrigin: Offset,
+    position: Float,
+    hosted: Boolean = false,
+) {
+    val bitmap = flight.plane.imageBitmap
+    val fraction = FastOutSlowInEasing.transform(position)
+    val source = flight.anchor.bounds.translate(-screenOrigin)
+    val destination = flight.plane.rect.translate(-screenOrigin)
+    val viewport = flight.plane.viewport.translate(-screenOrigin)
+    val destinationClip = destination.intersect(viewport).takeUnless { it.isEmpty } ?: viewport
+    val sourcePlane = galleryImagePlane(source, Size(bitmap.width.toFloat(), bitmap.height.toFloat()), crop = flight.source.crop)
+    val image = lerp(sourcePlane, destination, fraction)
+    val frame = lerp(source, destinationClip, fraction)
+    val clip = (if (hosted) {
+        flight.anchor.hostedClipTo(destinationClip.translate(screenOrigin), fraction)
+    } else {
+        flight.anchor.clipTo(destinationClip.translate(screenOrigin), fraction)
+    }).translate(-screenOrigin)
+    if (clip.isEmpty) return
+    val radius = (flight.source.radius.toPx() * (1f - fraction)).coerceAtMost(minOf(frame.width, frame.height) / 2)
+    clipRect(clip.left, clip.top, clip.right, clip.bottom) {
+        clipPath(Path().apply { addRoundRect(RoundRect(frame, CornerRadius(radius))) }) {
+            translate(image.left, image.top) {
+                scale(image.width / bitmap.width, image.height / bitmap.height, Offset.Zero) { drawImage(bitmap) }
             }
+        }
+    }
+}
+
+internal fun DrawScope.drawBackdropGalleryFlight(active: GalleryBackdropFlight, backdrop: ReviewBackdrop) {
+    val screenOrigin = backdrop.screenOrigin
+    if (!screenOrigin.isSpecified) return
+    val position = active.position()
+    if (position <= 0f && !active.flight.source.covered) return
+    val scrim = active.scrimAlpha().coerceIn(0f, 1f)
+    if (scrim > 0f) drawRect(Color.Black.copy(alpha = scrim))
+    drawGalleryFlight(active.flight, screenOrigin, position, hosted = true)
+}
+
+@Composable
+internal fun GalleryFlightImage(
+    flight: GalleryFlight,
+    screenOrigin: Offset,
+    position: Float,
+    excludeRect: Rect? = null,
+    hosted: Boolean = false,
+) {
+    Canvas(Modifier.fillMaxSize()) {
+        if (excludeRect != null) {
+            clipPath(Path().apply { addRect(excludeRect) }, ClipOp.Difference) {
+                drawGalleryFlight(flight, screenOrigin, position, hosted = hosted)
+            }
+        } else {
+            drawGalleryFlight(flight, screenOrigin, position, hosted = hosted)
         }
     }
 }

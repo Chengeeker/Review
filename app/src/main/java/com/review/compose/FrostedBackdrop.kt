@@ -6,6 +6,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
@@ -24,18 +26,32 @@ import kotlinx.coroutines.delay
 
 class ReviewBackdrop(val layer: GraphicsLayer) {
     internal var galleryHeader: androidx.compose.ui.layout.LayoutCoordinates? = null
+    internal var galleryFlight by mutableStateOf<GalleryBackdropFlight?>(null)
+    internal var galleryDragScrim by mutableStateOf<(() -> Float)?>(null)
+    internal var coordinates: androidx.compose.ui.layout.LayoutCoordinates? = null
     var origin = Offset.Zero
-    var screenOrigin = Offset.Zero
+    var screenOrigin by mutableStateOf(Offset.Unspecified)
     var revision = 0L
+
+    internal fun boundsOnScreen(): Rect? {
+        val layout = coordinates?.takeIf { it.isAttached } ?: return null
+        val screen = layout.positionOnScreen().takeIf { it.isSpecified } ?: return null
+        return Rect(screen, Size(layout.size.width.toFloat(), layout.size.height.toFloat()))
+    }
 }
 val LocalBackdrop = staticCompositionLocalOf<ReviewBackdrop?> { null }
 val LocalContentTop = staticCompositionLocalOf { 0.dp }
 
 fun Modifier.recordBackdrop(backdrop: ReviewBackdrop) = onGloballyPositioned {
+    backdrop.coordinates = it
     backdrop.origin = it.positionInRoot()
-    backdrop.screenOrigin = it.positionOnScreen()
+    val screen = it.positionOnScreen()
+    if (screen.isSpecified) backdrop.screenOrigin = screen
 }.drawWithContent {
-    backdrop.layer.record { this@drawWithContent.drawContent() }
+    backdrop.layer.record {
+        this@drawWithContent.drawContent()
+        backdrop.galleryFlight?.let { drawBackdropGalleryFlight(it, backdrop) }
+    }
     backdrop.revision++
     drawLayer(backdrop.layer)
 }

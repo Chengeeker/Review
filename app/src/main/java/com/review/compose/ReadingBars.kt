@@ -114,7 +114,7 @@ internal fun Modifier.reviewPageHeader(
     val enabled = model.bool("liquidGlass")
     val glass = readingHeaderGlass(backdrop?.layer, { backdrop?.origin ?: Offset.Zero }, color,
         enabled, model.bool("translucentNavigationGlass"), shape)
-    return galleryHeader().then(glass ?: Modifier.clip(shape).frostedBackdrop(color, panel = panel,
+    return galleryHeader().galleryChromeFade(backdrop).then(glass ?: Modifier.clip(shape).frostedBackdrop(color, panel = panel,
         blur = if (enabled) currentGlass()?.blur?.dp ?: 20.dp else 20.dp, showBorder = showBorder))
 }
 
@@ -155,7 +155,7 @@ internal fun PageHeaderWithTabs(
         Box(Modifier.fillMaxSize().clipToBounds()) {
             Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(color)) { content() }
             if (tabsInline) {
-                Box(Modifier.offset { IntOffset(0, top.roundToPx() + (tabsOffset?.value ?: 0)) }.background(color)) {
+                Box(Modifier.offset { IntOffset(0, top.roundToPx() + (tabsOffset?.value ?: 0)) }.galleryChromeFade(backdrop).background(color)) {
                     tabs()
                 }
             }

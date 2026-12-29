@@ -48,6 +48,7 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,14 +109,24 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
     val closing = motion.returning
     val preparingFlight = openingAnchor != null && openingImage != null && motion.position == 0f && !closing
     val morphing = preparingFlight || (flight != null && (motion.position < 1f || closing))
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    fun scrimAlpha() = motion.position * (1f - dragFraction).coerceIn(0f, 1f)
     DisposableEffect(flight) {
         val active = flight
         val source = active?.source
+        val page = source?.page
+        val hosted = if (active != null && page != null) {
+            GalleryBackdropFlight(active, scrimAlpha = { scrimAlpha() }, position = { motion.position })
+        } else null
         if (active != null) {
             active.source.retainedHeight = active.anchor.retainedHeight
             active.source.covered = true
+            if (page != null && hosted != null) page.galleryFlight = hosted
         }
-        onDispose { source?.covered = false }
+        onDispose {
+            source?.covered = false
+            if (page != null && page.galleryFlight === hosted) page.galleryFlight = null
+        }
     }
     LaunchedEffect(motion.position == 1f, closing) {
         if (motion.position == 1f && !closing) {
@@ -149,7 +160,17 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
         val context = LocalContext.current
         var zoomed by remember { mutableStateOf(false) }
         var dragY by remember(pager.currentPage) { mutableFloatStateOf(0f) }
-        var dragFraction by remember(pager.currentPage) { mutableFloatStateOf(0f) }
+        LaunchedEffect(pager.currentPage) { dragFraction = 0f }
+        val dragSourcePage = if (!morphing && !closing && dragFraction > 0f) sources[pager.currentPage]?.page else null
+        DisposableEffect(dragSourcePage) {
+            val getter: () -> Float = { (1f - dragFraction).coerceIn(0f, 1f) }
+            if (dragSourcePage != null) dragSourcePage.galleryDragScrim = getter
+            onDispose {
+                if (dragSourcePage != null && dragSourcePage.galleryDragScrim === getter) {
+                    dragSourcePage.galleryDragScrim = null
+                }
+            }
+        }
         var saveMessage by remember { mutableStateOf<String?>(null) }
         var saveRevision by remember { mutableIntStateOf(0) }
         val (saving, saveMedia) = rememberMediaSaver { saveMessage = it; saveRevision++ }
@@ -205,6 +226,14 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
         val mediaLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
         val mediaBackdrop = remember(mediaLayer) { ReviewBackdrop(mediaLayer) }
         CompositionLocalProvider(LocalBackdrop provides mediaBackdrop) {
+        val activeFlight = flight
+        val hostPage = if (morphing && activeFlight != null) activeFlight.source.page?.takeIf { it.screenOrigin.isSpecified } else null
+        val hostPaneBounds = hostPage?.boundsOnScreen()
+        val hostedFlight = hostPage != null && hostPaneBounds != null
+        val splitOverflow = hostedFlight && !viewport.isEmpty && (
+            hostPaneBounds.left > viewport.left + 1f || hostPaneBounds.right < viewport.right - 1f ||
+            hostPaneBounds.top > viewport.top + 1f || hostPaneBounds.bottom < viewport.bottom - 1f
+        )
         Box(Modifier.fillMaxSize().onGloballyPositioned { coordinates ->
             val position = coordinates.positionOnScreen()
             if (!position.isSpecified) return@onGloballyPositioned
@@ -227,7 +256,21 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
                 }
             },
         ).graphicsLayer { alpha = if (closing && !morphing) motion.position else 1f }
-            .background(Color.Black.copy(alpha = motion.position * (1f - dragFraction).coerceIn(0f, 1f)))) {
+            .drawBehind {
+                val a = scrimAlpha().coerceIn(0f, 1f)
+                if (a <= 0f) return@drawBehind
+                if (!hostedFlight) {
+                    drawRect(Color.Black.copy(alpha = a))
+                } else if (splitOverflow) {
+                    val exclude = hostPaneBounds.translate(-viewport.topLeft)
+                    androidx.compose.ui.graphics.drawscope.clipPath(
+                        androidx.compose.ui.graphics.Path().apply { addRect(exclude) },
+                        androidx.compose.ui.graphics.ClipOp.Difference,
+                    ) {
+                        drawRect(Color.Black.copy(alpha = a))
+                    }
+                }
+            }) {
             HorizontalPager(pager, userScrollEnabled = !zoomed && !videoFullscreen && !closing && !morphing,
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (morphing) 0f else 1f }.recordBackdrop(mediaBackdrop), beyondViewportPageCount = 0) { page ->
                 val picture = media[page]
@@ -311,7 +354,19 @@ internal fun Gallery(media: List<Media>, start: Int, sources: Map<Int, GalleryOr
             }
             // Keep the touch target alive through the handoff, but never cover a restored source.
             flight?.let {
-                if (motion.position > 0f || it.source.covered) GalleryFlightImage(it, viewport.topLeft, motion.position)
+                if (motion.position > 0f || it.source.covered) {
+                    if (!hostedFlight) {
+                        GalleryFlightImage(it, viewport.topLeft, motion.position)
+                    } else if (splitOverflow) {
+                        GalleryFlightImage(
+                            it,
+                            viewport.topLeft,
+                            motion.position,
+                            excludeRect = hostPaneBounds.translate(-viewport.topLeft),
+                            hosted = true,
+                        )
+                    }
+                }
             }
             val chrome = showControls && !videoFullscreen && !morphing && !closing && dragFraction == 0f
             val stripSize = currentFilmstripSize(viewport)

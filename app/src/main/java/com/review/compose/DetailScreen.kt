@@ -233,8 +233,9 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
                 }
             }
         }
+        val shellBackdrop = LocalBackdrop.current
         if (!pane || !compose) CompositionLocalProvider(LocalBackdrop provides backdrop, LocalDensity provides bottomBarDensity) {
-            DetailBottomBar(post, capsuleHeight, Modifier.align(Alignment.BottomCenter).then(if (pane) Modifier.widthIn(max = 480.dp) else Modifier), model.actionBusy,
+            DetailBottomBar(post, capsuleHeight, Modifier.align(Alignment.BottomCenter).galleryChromeFade(shellBackdrop).then(if (pane) Modifier.widthIn(max = 480.dp) else Modifier), model.actionBusy,
                 onWrite = { reply = null; compose = true }, onLike = { model.postAction(post, "like") },
                 onRepost = { model.openRepostDraft(post) }, onComments = { tab = 1; commentsJump++ })
         }

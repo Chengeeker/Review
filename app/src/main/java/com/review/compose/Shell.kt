@@ -251,7 +251,7 @@ fun ReviewApp(model: ReviewModel = viewModel()) {
                         }
                         if (route.name == "root" && (LocalListSelection.current == null ||
                             WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0))
-                            Box(Modifier.align(Alignment.BottomCenter).readingSlide(bars, top = false)) { ReviewBottomBar(model) }
+                            Box(Modifier.align(Alignment.BottomCenter).readingSlide(bars, top = false).galleryChromeFade(backdrop)) { ReviewBottomBar(model) }
                         if (route.name == "root" && groupsOpen) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).reviewClickable { groupsOpen = false })
                     }
                 }

@@ -53,4 +53,21 @@ class GallerySettlementTest {
         assertNull(galleryPlaybackCandidate(1, 1, 0f, moving = true))
         assertEquals(1, galleryPlaybackCandidate(1, 1, 0f, moving = false))
     }
+
+    @Test fun hostedFlightKeepsFullInWindowBoundsAndFadesChromeSymmetrically() {
+        val bounds = Rect(30f, -20f, 230f, 180f)
+        val inWindow = Rect(30f, 0f, 230f, 180f)
+        val bar = Rect(0f, 0f, 400f, 96f)
+        val full = Rect(0f, 0f, 400f, 800f)
+        val a = checkNotNull(galleryAnchor(bounds, inWindow, bar))
+        assertEquals(inWindow, a.inWindow)
+        assertEquals(inWindow, a.hostedClipTo(full, 0f))
+        assertEquals(full, a.hostedClipTo(full, 1f))
+        assertEquals(Rect(15f, 0f, 315f, 490f), a.hostedClipTo(full, 0.5f))
+
+        assertEquals(1f, galleryChromeAlpha(0f), 0f)
+        assertEquals(0.5f, galleryChromeAlpha(0.3f), 0.001f)
+        assertEquals(0f, galleryChromeAlpha(0.6f), 0f)
+        assertEquals(0f, galleryChromeAlpha(1f), 0f)
+    }
 }
