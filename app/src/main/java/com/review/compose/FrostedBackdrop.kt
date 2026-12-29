@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 class ReviewBackdrop(val layer: GraphicsLayer) {
     internal var galleryHeader: androidx.compose.ui.layout.LayoutCoordinates? = null
     internal var galleryFlight by mutableStateOf<GalleryBackdropFlight?>(null)
+    internal var childGalleryScrim by mutableStateOf<(() -> Float)?>(null)
     internal var galleryDragScrim by mutableStateOf<(() -> Float)?>(null)
     internal var coordinates: androidx.compose.ui.layout.LayoutCoordinates? = null
     var origin = Offset.Zero
@@ -48,12 +49,12 @@ fun Modifier.recordBackdrop(backdrop: ReviewBackdrop) = onGloballyPositioned {
     val screen = it.positionOnScreen()
     if (screen.isSpecified) backdrop.screenOrigin = screen
 }.drawWithContent {
-    backdrop.layer.record {
-        this@drawWithContent.drawContent()
-        backdrop.galleryFlight?.let { drawBackdropGalleryFlight(it, backdrop) }
-    }
+    backdrop.layer.record { this@drawWithContent.drawContent() }
     backdrop.revision++
     drawLayer(backdrop.layer)
+}.drawWithContent {
+    drawContent()
+    backdrop.galleryFlight?.let { drawBackdropGalleryFlight(it, backdrop) }
 }
 
 @Composable

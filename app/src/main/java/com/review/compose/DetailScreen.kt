@@ -134,10 +134,21 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
     val capsuleHeight = maxOf(44.dp, 29.dp + with(bottomBarDensity) { 10.sp.toDp() })
     val listPadding = PaddingValues(bottom = maxOf(100.dp,
         capsuleHeight + 32.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
-    val backdrop = if (model.bool("liquidGlass")) {
-        val layer = rememberGraphicsLayer()
-        remember(layer) { ReviewBackdrop(layer) }
-    } else null
+    val shellBackdrop = LocalBackdrop.current
+    val detailLayer = rememberGraphicsLayer()
+    val detailBackdrop = remember(detailLayer) { ReviewBackdrop(detailLayer) }
+    val backdrop = if (model.bool("liquidGlass")) detailBackdrop else null
+    val childScrim = detailBackdrop.galleryFlight?.scrimAlpha ?: detailBackdrop.galleryDragScrim
+    DisposableEffect(shellBackdrop, childScrim) {
+        if (shellBackdrop != null && childScrim != null) {
+            shellBackdrop.childGalleryScrim = childScrim
+        }
+        onDispose {
+            if (shellBackdrop != null && shellBackdrop.childGalleryScrim === childScrim) {
+                shellBackdrop.childGalleryScrim = null
+            }
+        }
+    }
     LaunchedEffect(commentsJump) {
         if (commentsJump > 0) {
             launch { commentData.scroll.animateScrollToItem(0) }
@@ -161,8 +172,9 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
         }
         ReviewRefresh(selectedData.pullRequested || selectedData.refreshing.value, enabled = !selectedData.busy.value, onRefresh = {
             if (!selectedData.busy.value) selectedData.pullRequested = true
-        }, failed = selectedData.error.value != null, modifier = Modifier.fillMaxSize().then(if (backdrop != null) Modifier.recordBackdrop(backdrop) else Modifier)
+        }, failed = selectedData.error.value != null, modifier = Modifier.fillMaxSize().recordBackdrop(detailBackdrop)
             .background(MaterialTheme.colorScheme.background)) {
+            CompositionLocalProvider(LocalBackdrop provides detailBackdrop) {
             LazyColumn(Modifier.fillMaxSize(), state = outer, contentPadding = PaddingValues(top = top)) {
                 item("detail-post") {
                     Column {
@@ -232,10 +244,10 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
                     }
                 }
             }
+            }
         }
-        val shellBackdrop = LocalBackdrop.current
         if (!pane || !compose) CompositionLocalProvider(LocalBackdrop provides backdrop, LocalDensity provides bottomBarDensity) {
-            DetailBottomBar(post, capsuleHeight, Modifier.align(Alignment.BottomCenter).galleryChromeFade(shellBackdrop).then(if (pane) Modifier.widthIn(max = 480.dp) else Modifier), model.actionBusy,
+            DetailBottomBar(post, capsuleHeight, Modifier.align(Alignment.BottomCenter).galleryChromeFade(detailBackdrop).then(if (pane) Modifier.widthIn(max = 480.dp) else Modifier), model.actionBusy,
                 onWrite = { reply = null; compose = true }, onLike = { model.postAction(post, "like") },
                 onRepost = { model.openRepostDraft(post) }, onComments = { tab = 1; commentsJump++ })
         }

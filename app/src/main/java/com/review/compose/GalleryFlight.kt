@@ -51,7 +51,9 @@ internal fun galleryChromeAlpha(scrim: Float): Float {
 
 internal fun Modifier.galleryChromeFade(backdrop: ReviewBackdrop?): Modifier =
     if (backdrop == null) this else graphicsLayer {
-        val scrim = backdrop.galleryFlight?.scrimAlpha?.invoke() ?: backdrop.galleryDragScrim?.invoke()
+        val scrim = backdrop.galleryFlight?.scrimAlpha?.invoke()
+            ?: backdrop.childGalleryScrim?.invoke()
+            ?: backdrop.galleryDragScrim?.invoke()
         alpha = if (scrim != null) galleryChromeAlpha(scrim) else 1f
     }
 
