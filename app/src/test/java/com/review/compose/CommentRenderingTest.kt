@@ -115,9 +115,8 @@ class CommentRenderingTest {
             CommentRow(Post("p", "作者", text = ""), comment, { _, _ -> }, {}, {}, {})
         } } } }
 
-        compose.onNodeWithContentDescription("评论图片").performClick()
+        compose.onNode(hasClickAction() and hasContentDescription("评论图片缩略图", substring = true)).performClick()
         assertEquals(0, openedIndex)
         assertEquals(setOf(0), sourceIndices)
     }
 }
-

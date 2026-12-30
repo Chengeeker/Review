@@ -104,4 +104,3 @@ val verifyComposeAlignment by tasks.registering {
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyComposeAlignment) }
 
-

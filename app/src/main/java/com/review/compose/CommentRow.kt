@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -139,11 +141,11 @@ private fun CommentPictures(comment: Comment, gallery: (List<Media>, Int) -> Uni
             }
             val sourceModifier = if (inThread) Modifier else Modifier.gallerySource(source)
             Box(Modifier.size(width.dp, if (single) (width / aspect).dp else width.dp).then(sourceModifier)
-                .clip(RoundedCornerShape(radius)).reviewClickable {
+                .clip(RoundedCornerShape(radius)).reviewClickable(onClickLabel = "打开评论图片") {
                     model.mediaAuthor = comment.author
                     if (!inThread && openFrom != null && source.anchor() != null) openFrom(comment.images, index, sources)
                     else gallery(comment.images, index)
-                }) {
+                }.semantics { contentDescription = "评论图片缩略图" }) {
                 MediaImage(media, "评论图片", Modifier.fillMaxSize(), onBitmap = { source.bitmap = it })
                 if (single && (media.live || media.gif || media.long)) Row(Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color.Black.copy(alpha = if (media.live) .72f else .7f), RoundedCornerShape(if (media.live) 6.dp else 4.dp)).padding(horizontal = 4.dp, vertical = 1.5.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (media.live) { Icon(Icons.Rounded.MotionPhotosOn, null, Modifier.size(10.dp), tint = Color.White); Spacer(Modifier.width(2.dp)) }
@@ -153,4 +155,3 @@ private fun CommentPictures(comment: Comment, gallery: (List<Media>, Int) -> Uni
         }
     }
 }
-
