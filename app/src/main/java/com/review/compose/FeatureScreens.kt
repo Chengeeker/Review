@@ -64,6 +64,7 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
     loading: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null, showLoadMore: Boolean = true, loadOnScrollOnly: Boolean = false,
     contentPadding: PaddingValues? = null, allowEmptyContinuation: Boolean = false, pullEnabled: Boolean = true,
     reloadKey: Any? = null, endOfList: (@Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit)? = null,
+    tail: (LazyListScope.() -> Unit)? = null,
     stickyTabs: (@Composable () -> Unit)? = null, stickyTopBar: @Composable () -> Unit = {},
     largeFeed: Boolean = false,
     row: @Composable (T) -> Unit) {
@@ -150,6 +151,7 @@ fun <T> PagedContent(identity: String, load: suspend (String) -> Page<T>, itemKe
                 if (rows.isEmpty() && !busy && error == null) item { if (empty == null) EmptyNotice("暂无内容", "下拉刷新") else empty() }
                 if (showLoadMore && more && !busy && error == null) item { TextButton(onClick = hapticClick { scope.launch { fetch(false) } }, Modifier.fillMaxWidth()) { Text(if (rows.isEmpty()) "继续筛选" else "加载更多") } }
                 if (endOfList != null && !more && !busy && error == null && rows.isNotEmpty()) item(content = endOfList)
+                tail?.invoke(this)
             }
         }
     }

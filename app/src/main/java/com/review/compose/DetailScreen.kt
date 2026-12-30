@@ -213,18 +213,22 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
             }
         }
         val detailPadding = PaddingValues(top = top, bottom = listPadding.calculateBottomPadding())
-        Box(Modifier.fillMaxSize().recordBackdrop(detailBackdrop)
+        BoxWithConstraints(Modifier.fillMaxSize().recordBackdrop(detailBackdrop)
             .background(MaterialTheme.colorScheme.background)) {
+            val minTailHeight = (maxHeight - top - 56.dp).coerceAtLeast(0.dp)
+            val detailTail: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+                if (selectedData.rows.value.size < 6) item("detail-tail") { Spacer(Modifier.height(minTailHeight)) }
+            }
             CompositionLocalProvider(LocalBackdrop provides detailBackdrop) {
                 when (tab) {
                     0 -> PagedContent("reposts:${post.id}:${model.uid}", {
                         model.repository.reposts(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
-                    }, Post::id, header = detailHeader, retained = repostData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true) { PostRow(it, gallery) }
+                    }, Post::id, header = detailHeader, tail = detailTail, retained = repostData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true) { PostRow(it, gallery) }
                     2 -> PagedContent("likers:${post.id}:${model.uid}", {
                         model.repository.likers(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
-                    }, User::id, header = detailHeader, retained = likerData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true) { UserRow(it) }
+                    }, User::id, header = detailHeader, tail = detailTail, retained = likerData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true) { UserRow(it) }
                     else -> PagedContent("comments:${post.id}:${model.uid}", ::loadComments, Comment::id,
-                        header = detailHeader, retained = commentData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true,
+                        header = detailHeader, tail = detailTail, retained = commentData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true,
                         allowEmptyContinuation = sort >= 2, reloadKey = sort to refresh) { comment ->
                         CommentRow(post, comment, gallery, { reply = it; compose = true }, { parent = comment }, { refresh++ })
                     }
