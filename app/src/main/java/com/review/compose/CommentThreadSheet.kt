@@ -62,11 +62,6 @@ fun CommentThreadSheet(post: Post, parent: Comment, gallery: (List<Media>, Int) 
                             Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                             }
-                        },
-                        endOfList = {
-                            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-                                Text("没有更多回复", fontSize = 12.sp, color = colors.onSurfaceVariant)
-                            }
                         }) {
                         CommentRow(post, it, gallery, reply, {}, { reload++ }, inThread = true,
                             onMenuVisibility = { visible -> menuOpen = visible })

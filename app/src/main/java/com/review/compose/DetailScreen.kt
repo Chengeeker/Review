@@ -112,23 +112,16 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
     var commentsJump by remember(post.id) { mutableIntStateOf(0) }
     var authorFilter by remember(post.id, sort, refresh, model.uid) { mutableStateOf<AuthorCommentFilter?>(null) }
     val initialComment = LocalReviewRoute.current?.initialComment
+    val detailScroll = remember(post.id, model.uid) { lucentListState() }
     val commentData = remember(post.id, model.uid) {
-        PagedContentState<Comment>(lucentListState()).apply { rows.value = listOfNotNull(initialComment) }
+        PagedContentState<Comment>(detailScroll).apply { rows.value = listOfNotNull(initialComment) }
     }
-    val repostData = remember(post.id, model.uid) { PagedContentState<Post>(lucentListState()) }
-    val likerData = remember(post.id, model.uid) { PagedContentState<User>() }
+    val repostData = remember(post.id, model.uid) { PagedContentState<Post>(detailScroll) }
+    val likerData = remember(post.id, model.uid) { PagedContentState<User>(detailScroll) }
     DisposableEffect(commentData) {
         onDispose { listOf(commentData, repostData, likerData).forEach { it.stopObservingPosts?.invoke() } }
     }
     val selectedData = when (tab) { 0 -> repostData; 2 -> likerData; else -> commentData }
-    val outer = rememberLazyListState()
-    // Scroll the article and tab strip away before consuming drags inside a section.
-    val scrollHeader = remember(outer) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                if (available.y < 0 && outer.canScrollForward) Offset(0f, -outer.dispatchRawDelta(-available.y)) else Offset.Zero
-        }
-    }
     val top = LocalContentTop.current
     val bottomBarDensity = Density(LocalDensity.current.density, LocalConfiguration.current.fontScale)
     val capsuleHeight = maxOf(44.dp, 29.dp + with(bottomBarDensity) { 10.sp.toDp() })
@@ -150,10 +143,7 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
         }
     }
     LaunchedEffect(commentsJump) {
-        if (commentsJump > 0) {
-            launch { commentData.scroll.animateScrollToItem(0) }
-            outer.animateScrollToItem(1)
-        }
+        if (commentsJump > 0) detailScroll.animateScrollToItem(1)
     }
     // The frosted bar samples this page, including the background behind transparent comment rows.
     Box(Modifier.fillMaxSize()) {
@@ -170,80 +160,75 @@ fun DetailScreen(model: ReviewModel, gallery: (List<Media>, Int) -> Unit, source
                 page.copy(items = listOf(official ?: initialComment) + page.items.filterNot { it.id == (official ?: initialComment).id })
             } else page
         }
-        ReviewRefresh(selectedData.pullRequested || selectedData.refreshing.value, enabled = !selectedData.busy.value, onRefresh = {
-            if (!selectedData.busy.value) selectedData.pullRequested = true
-        }, failed = selectedData.error.value != null, modifier = Modifier.fillMaxSize().recordBackdrop(detailBackdrop)
-            .background(MaterialTheme.colorScheme.background)) {
-            CompositionLocalProvider(LocalBackdrop provides detailBackdrop) {
-            LazyColumn(Modifier.fillMaxSize(), state = outer, contentPadding = PaddingValues(top = top)) {
-                item("detail-post") {
-                    Column {
-                        PostCard(post, post.favorited, {}, { model.postAction(post, "favorite") }, gallery, model::openPost, detail = true)
-                        if (active) model.detailError?.let { ErrorNotice(it, model::reloadDetail) }
-                    }
+        val detailHeader: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+            item("detail-post") {
+                Column {
+                    PostCard(post, post.favorited, {}, { model.postAction(post, "favorite") }, gallery, model::openPost, detail = true)
+                    if (active) model.detailError?.let { ErrorNotice(it, model::reloadDetail) }
                 }
-                item("detail-tabs") {
-                    val colors = MaterialTheme.colorScheme
-                    var sorting by remember { mutableStateOf(false) }
-                    val sortLabels = listOf("按热度", "按时间", "含楼主")
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        listOf("转发 ${detailCount(post.shares)}", "评论 ${detailCount(post.comments)}", "赞 ${detailCount(post.likes)}").forEachIndexed { i, title ->
-                            val indicator by androidx.compose.animation.core.animateDpAsState(if (tab == i) 24.dp else 0.dp, tween(200), label = "detailTab")
-                            Box(Modifier.weight(1f, fill = false)
-                                .selectable(tab == i, role = Role.Tab, onClick = hapticClick { tab = i })
-                                .drawBehind {
-                                    val width = indicator.toPx()
-                                    if (width > 0f) drawRoundRect(colors.primary, Offset((size.width - width) / 2, size.height - 4.dp.toPx()),
-                                        Size(width, 3.dp.toPx()), CornerRadius(1.5.dp.toPx()))
-                                }.padding(horizontal = 3.dp, vertical = 8.dp)) {
-                                BasicText(title, style = LocalTextStyle.current.copy(fontWeight = reviewWeight(FontWeight.Medium),
-                                    color = if (tab == i) colors.onSurface else colors.onSurfaceVariant),
-                                    autoSize = TextAutoSize.StepBased(8.sp, 15.sp, .5.sp), maxLines = 1, softWrap = false)
-                            }
+            }
+            item("detail-tabs") {
+                val colors = MaterialTheme.colorScheme
+                var sorting by remember { mutableStateOf(false) }
+                val sortLabels = listOf("按热度", "按时间", "含楼主")
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    listOf("转发 ${detailCount(post.shares)}", "评论 ${detailCount(post.comments)}", "赞 ${detailCount(post.likes)}").forEachIndexed { i, title ->
+                        val indicator by androidx.compose.animation.core.animateDpAsState(if (tab == i) 24.dp else 0.dp, tween(200), label = "detailTab")
+                        Box(Modifier.weight(1f, fill = false)
+                            .selectable(tab == i, role = Role.Tab, onClick = hapticClick { tab = i })
+                            .drawBehind {
+                                val width = indicator.toPx()
+                                if (width > 0f) drawRoundRect(colors.primary, Offset((size.width - width) / 2, size.height - 4.dp.toPx()),
+                                    Size(width, 3.dp.toPx()), CornerRadius(1.5.dp.toPx()))
+                            }.padding(horizontal = 3.dp, vertical = 8.dp)) {
+                            BasicText(title, style = LocalTextStyle.current.copy(fontWeight = reviewWeight(FontWeight.Medium),
+                                color = if (tab == i) colors.onSurface else colors.onSurfaceVariant),
+                                autoSize = TextAutoSize.StepBased(8.sp, 15.sp, .5.sp), maxLines = 1, softWrap = false)
                         }
-                        Box {
-                            Row(Modifier.reviewClickable(onClickLabel = "评论排序") { sorting = true }.padding(horizontal = 3.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.SwapVert, "排序方式", Modifier.size(16.dp), tint = colors.primary)
-                                Spacer(Modifier.width(3.dp))
-                                Text(sortLabels[sort], maxLines = 1, fontSize = 12.5.sp, fontWeight = reviewWeight(FontWeight.Medium), color = colors.primary)
-                            }
-                            ReviewActionDropdown(sorting, { sorting = false }) {
-                                listOf(2, 0, 1).forEach { i ->
-                                    val icon = when (i) {
-                                        0 -> Icons.Rounded.LocalFireDepartment
-                                        1 -> Icons.Rounded.Schedule
-                                        else -> Icons.Outlined.Forum
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text(sortLabels[i],
-                                            fontWeight = reviewWeight(if (sort == i) FontWeight.Bold else FontWeight.Normal)) },
-                                        leadingIcon = { Icon(icon, null, Modifier.size(18.dp),
-                                            tint = if (sort == i) colors.primary else colors.onSurfaceVariant) },
-                                        onClick = hapticClick { tab = 1; sort = i; refresh++; sorting = false })
+                    }
+                    Box {
+                        Row(Modifier.reviewClickable(onClickLabel = "评论排序") { sorting = true }.padding(horizontal = 3.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.SwapVert, "排序方式", Modifier.size(16.dp), tint = colors.primary)
+                            Spacer(Modifier.width(3.dp))
+                            Text(sortLabels[sort], maxLines = 1, fontSize = 12.5.sp, fontWeight = reviewWeight(FontWeight.Medium), color = colors.primary)
+                        }
+                        ReviewActionDropdown(sorting, { sorting = false }) {
+                            listOf(2, 0, 1).forEach { i ->
+                                val icon = when (i) {
+                                    0 -> Icons.Rounded.LocalFireDepartment
+                                    1 -> Icons.Rounded.Schedule
+                                    else -> Icons.Outlined.Forum
                                 }
-                            }
-                        }
-                    }
-                }
-                item("detail-content") {
-                    Crossfade(tab, Modifier.fillParentMaxHeight().nestedScroll(scrollHeader), tween(200), label = "detailContent") { section ->
-                        when (section) {
-                            0 -> PagedContent("reposts:${post.id}:${model.uid}", {
-                                model.repository.reposts(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
-                            }, Post::id, retained = repostData, largeFeed = true, contentPadding = listPadding, pullEnabled = false) { PostRow(it, gallery) }
-                            2 -> PagedContent("likers:${post.id}:${model.uid}", {
-                                model.repository.likers(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
-                            }, User::id, retained = likerData, contentPadding = listPadding, pullEnabled = false) { UserRow(it) }
-                            else -> PagedContent("comments:${post.id}:${model.uid}", ::loadComments, Comment::id,
-                                retained = commentData, largeFeed = true, contentPadding = listPadding, pullEnabled = false,
-                                allowEmptyContinuation = sort >= 2, reloadKey = sort to refresh) { comment ->
-                                CommentRow(post, comment, gallery, { reply = it; compose = true }, { parent = comment }, { refresh++ })
+                                DropdownMenuItem(
+                                    text = { Text(sortLabels[i],
+                                        fontWeight = reviewWeight(if (sort == i) FontWeight.Bold else FontWeight.Normal)) },
+                                    leadingIcon = { Icon(icon, null, Modifier.size(18.dp),
+                                        tint = if (sort == i) colors.primary else colors.onSurfaceVariant) },
+                                    onClick = hapticClick { tab = 1; sort = i; refresh++; sorting = false })
                             }
                         }
                     }
                 }
             }
+        }
+        val detailPadding = PaddingValues(top = top, bottom = listPadding.calculateBottomPadding())
+        Box(Modifier.fillMaxSize().recordBackdrop(detailBackdrop)
+            .background(MaterialTheme.colorScheme.background)) {
+            CompositionLocalProvider(LocalBackdrop provides detailBackdrop) {
+                when (tab) {
+                    0 -> PagedContent("reposts:${post.id}:${model.uid}", {
+                        model.repository.reposts(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
+                    }, Post::id, header = detailHeader, retained = repostData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true) { PostRow(it, gallery) }
+                    2 -> PagedContent("likers:${post.id}:${model.uid}", {
+                        model.repository.likers(model.sessionCookie, post.id, it.toInt().coerceAtLeast(1))
+                    }, User::id, header = detailHeader, retained = likerData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true) { UserRow(it) }
+                    else -> PagedContent("comments:${post.id}:${model.uid}", ::loadComments, Comment::id,
+                        header = detailHeader, retained = commentData, largeFeed = true, contentPadding = detailPadding, pullEnabled = true,
+                        allowEmptyContinuation = sort >= 2, reloadKey = sort to refresh) { comment ->
+                        CommentRow(post, comment, gallery, { reply = it; compose = true }, { parent = comment }, { refresh++ })
+                    }
+                }
             }
         }
         if (!pane || !compose) CompositionLocalProvider(LocalBackdrop provides backdrop, LocalDensity provides bottomBarDensity) {
