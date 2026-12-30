@@ -44,9 +44,8 @@ fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit
     val photoPreviewLoading = comment.photoPages.isNotEmpty() && linkedImages == null && comment.images.isEmpty()
     var singleReply by remember(post.id, comment.id, comment.children) { mutableStateOf(comment.children.singleOrNull()) }
     var singleReplyLoading by remember(post.id, comment.id, comment.children) { mutableStateOf(false) }
-    LaunchedEffect(post.id, comment.id, comment.replies, comment.children, post.demo, model.sessionCookie, inThread, model.uid) {
-        if (!inThread && !post.demo && model.uid.isNotBlank() && comment.replies == 1 && comment.children.isEmpty() &&
-            comment.uid.isNotBlank() && comment.id.all(Char::isDigit)) {
+    LaunchedEffect(post.id, comment.id, comment.replies, comment.children, post.demo, model.sessionCookie, inThread) {
+        if (!inThread && !post.demo && comment.replies == 1 && comment.children.isEmpty() && comment.id.all(Char::isDigit)) {
             singleReplyLoading = true
             try {
                 singleReply = model.repository.commentPage(model.sessionCookie, post, "0", parent = comment).items.firstOrNull()
