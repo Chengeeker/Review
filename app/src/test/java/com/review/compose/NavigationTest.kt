@@ -1948,7 +1948,9 @@ class NavigationTest {
         for (entry in listOf("检查更新", "开放源代码许可", "隐私政策")) {
             compose.onNodeWithText(entry).performScrollTo().assertIsDisplayed()
         }
-        compose.onNodeWithText("关于应用").performScrollTo().performClick()
+        compose.onNodeWithText("关于应用").performScrollTo()
+        compose.onRoot().performTouchInput { swipeUp() }
+        compose.onNodeWithText("关于应用").performClick()
         compose.onNodeWithText("GitHub 开源地址").assertIsDisplayed()
         compose.onNodeWithText("基于 Lucent UI 的原生客户端").assertIsDisplayed()
         compose.onNodeWithText("github.com/Chengeeker/Review").assertDoesNotExist()
