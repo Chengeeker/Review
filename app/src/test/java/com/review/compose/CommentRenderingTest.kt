@@ -8,6 +8,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -99,6 +104,57 @@ class CommentRenderingTest {
         }
         compose.onNodeWithText("共2条回复").assertIsDisplayed().performClick()
         assertEquals(1, opened)
+    }
+
+    @Test fun aSingleReplyMissingFromTheCommentPreviewLoadsInline() {
+        val app = RuntimeEnvironment.getApplication()
+        runCatching { androidx.work.WorkManager.getInstance(app) }.onFailure { androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build()) }
+        val model = ReviewModel(app)
+        val body = """{"comments":[{"id":"2","user":{"id":"8","screen_name":"回复者"},"text_raw":"唯一回复"}],"max_id":"0"}"""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody("application/json; charset=utf-8".toMediaType())).build()
+        }.build()
+        ApiClient::class.java.getDeclaredField("client").apply { isAccessible = true }.set(model.repository.api, client)
+        val parent = Comment("1", "评论者", "父评论", replies = 1)
+        compose.setContent { CompositionLocalProvider(LocalReview provides model) { ReviewTheme(false) { Surface {
+            CommentRow(Post("123", "作者", uid = "9", text = ""), parent, { _, _ -> }, {}, {}, {})
+        } } } }
+
+        compose.waitUntil(15000) { compose.onAllNodesWithText("唯一回复").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("唯一回复").assertIsDisplayed()
+        compose.onNodeWithText("共1条回复").assertDoesNotExist()
+    }
+
+    @Test fun linkedCommentPhotoReplacesPlaceholderTextWithAnAnimatedThumbnailSource() {
+        val app = RuntimeEnvironment.getApplication()
+        runCatching { androidx.work.WorkManager.getInstance(app) }.onFailure { androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build()) }
+        val model = ReviewModel(app)
+        val page = "https://photo.weibo.com/h5/comment/compic_id/1022:23144788a40e27e269ae15639eaaf0024adb93"
+        val html = "<div class='img-box'><img src='https://wx1.sinaimg.cn/large/comment-photo.jpg'></div>"
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(html.toResponseBody("text/html; charset=utf-8".toMediaType())).build()
+        }.build()
+        ApiClient::class.java.getDeclaredField("client").apply { isAccessible = true }.set(model.repository.api, client)
+        val comment = parseComment(JSONObject("""{"id":"1","user":{"id":"9","screen_name":"评论者"},
+            "text_raw":"图片评论 <a href='https://t.cn/abc'>查看图片</a>",
+            "url_struct":[{"short_url":"https://t.cn/abc","ori_url":"$page","url_title":"查看图片"}]}"""))
+        var openedIndex = -1
+        var sourceIndices = emptySet<Int>()
+        compose.setContent { CompositionLocalProvider(
+            LocalReview provides model,
+            LocalGalleryOpenFrom provides { _, index, sources -> openedIndex = index; sourceIndices = sources.keys.toSet() },
+        ) { ReviewTheme(false) { Surface {
+            CommentRow(Post("123", "作者", uid = "9", text = ""), comment, { _, _ -> }, {}, {}, {})
+        } } } }
+
+        val thumbnail = hasClickAction() and hasContentDescription("评论图片缩略图", substring = true)
+        compose.waitUntil(15000) { compose.onAllNodes(thumbnail).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("图片评论 查看图片").assertDoesNotExist()
+        compose.onNode(thumbnail).performClick()
+        assertEquals(0, openedIndex)
+        assertEquals(setOf(0), sourceIndices)
     }
 
     @Test fun topLevelCommentImageUsesTheGallerySourceTransition() {

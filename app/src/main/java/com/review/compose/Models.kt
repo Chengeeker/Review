@@ -73,7 +73,9 @@ fun parseTrend(o: JSONObject, index: Int, pinned: Boolean = false): Trend {
 }
 data class Comment(val id: String, val author: String, val text: String, val avatar: String = "", val likes: Int = 0,
     val uid: String = "", val replies: Int = 0, val images: List<Media> = emptyList(), val liked: Boolean = false,
-    val children: List<Comment> = emptyList(), val replyCountKnown: Boolean = false, val time: String = "", val source: String = "", val raw: String = "")
+    val children: List<Comment> = emptyList(), val replyCountKnown: Boolean = false, val time: String = "", val source: String = "", val raw: String = "",
+    val photoPages: List<CommentPhotoLink> = emptyList())
+data class CommentPhotoLink(val url: String, val title: String)
 private val cdnPicture = Regex("""https://[A-Za-z0-9.-]+\.sinaimg\.cn/(?:thumbnail|middle|bmiddle|small|square|large|original|largest|(?:orj|mw|cmw)\d+)/([A-Za-z0-9_-]+)\.(?:jpe?g|gif|png|webp|bmp|heic)""", RegexOption.IGNORE_CASE)
 private val pictureSize = Regex("/(thumbnail|bmiddle|orj960|large|mw2000|original)/")
 fun commentImageIdentity(url: String): String {
@@ -98,12 +100,18 @@ fun parseComment(o: JSONObject, inherited: Set<String> = emptySet(), depth: Int 
     o.optJSONArray("url_struct").objects().forEach { link -> add(link.opt("pic_info")); link.optJSONArray("pic_infos").objects().forEach(::add) }
     val childInherited = inherited + pictures.map { commentImageIdentity(it.url) }
     val children = if (depth >= 8) emptyList() else o.optJSONArray("comments").objects().map { parseComment(it, childInherited, depth + 1) }
+    val photoPages = o.optJSONArray("url_struct").objects().mapNotNull { link ->
+        val target = listOf("long_url", "ori_url", "url_ori", "h5_target_url", "scheme", "url")
+            .firstNotNullOfOrNull { field -> secureImage(link.optString(field).trim()).takeIf(::isCommentPhotoPage) }
+            ?: secureImage(link.optString("short_url").trim()).takeIf(::isWeiboShortLink)
+        target?.let { CommentPhotoLink(it, link.optString("url_title").ifBlank { link.optString("tag_name") }.trim()) }
+    }.distinctBy(CommentPhotoLink::url)
     val count = listOf("total_number", "comments_count", "comment_count").firstNotNullOfOrNull { if (o.has(it)) o.optInt(it) else null }
     val id = listOf("idstr", "id", "cid", "cidstr", "comment_id", "comment_idstr", "commentId", "commentIdStr", "mid")
         .firstNotNullOfOrNull { key -> o.optString(key).trim().takeIf { it.isNotBlank() && it !in setOf("null", "0", "-1") } }
         ?: throw IllegalArgumentException("评论缺少标识")
     return Comment(id, user.optString("screen_name"), cleanRichHtml(o.optString("text_raw").ifBlank { o.optString("text") }),
-        secureImage(user.optString("profile_image_url")), o.optInt("like_counts", o.optInt("like_count")), user.optString("idstr").ifBlank { user.optString("id") }, count ?: children.size, pictures, o.optBoolean("liked"), children, count != null, o.optString("created_at"), plainText(o.optString("source")), o.toString())
+        secureImage(user.optString("profile_image_url")), o.optInt("like_counts", o.optInt("like_count")), user.optString("idstr").ifBlank { user.optString("id") }, count ?: children.size, pictures, o.optBoolean("liked"), children, count != null, o.optString("created_at"), plainText(o.optString("source")), o.toString(), photoPages)
 }
 data class User(val id: String, val name: String, val avatar: String, val description: String = "", val following: Boolean = false,
     val followers: String = "", val friends: String = "", val posts: String = "", val verified: String = "",

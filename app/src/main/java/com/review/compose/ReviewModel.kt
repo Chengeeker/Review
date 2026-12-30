@@ -1,6 +1,7 @@
 package com.review.compose
 
 import android.app.Application
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -8,15 +9,18 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
+import java.util.concurrent.ConcurrentHashMap
 
 class ReviewRoute(val key: Long, val name: String, post: Post? = null) {
     var post by mutableStateOf(post)
@@ -666,14 +670,39 @@ class ReviewModel(application: Application) : AndroidViewModel(application) {
     }
     private var shortLinkJob: Job? = null
     var linkedCommentPhotos by mutableStateOf<List<Media>>(emptyList())
+    private val commentPhotoPreviewCache = LruCache<String, List<Media>>(128)
+    private val commentPhotoPreviewRequests = ConcurrentHashMap<String, Deferred<List<Media>>>()
+    suspend fun commentPhotoPreview(link: CommentPhotoLink): List<Media> {
+        val url = secureImage(link.url)
+        if (url.isBlank()) return emptyList()
+        commentPhotoPreviewCache.get(url)?.let { return it }
+        val request = commentPhotoPreviewRequests.computeIfAbsent(url) {
+            viewModelScope.async {
+                try {
+                    val page = when {
+                        isCommentPhotoPage(url) -> url
+                        isWeiboShortLink(url) -> repository.api.shortLinkTarget(url)?.takeIf(::isCommentPhotoPage)
+                        else -> null
+                    }
+                    page?.let { target ->
+                        commentPhotoImages(repository.api.raw(target, timeoutSeconds = 6, maxBytes = 64 * 1024, html = true).text)
+                    }.orEmpty()
+                } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
+            }
+        }
+        return try {
+            request.await().also { if (it.isNotEmpty()) commentPhotoPreviewCache.put(url, it) }
+        } finally {
+            commentPhotoPreviewRequests.remove(url, request)
+        }
+    }
     fun openCommentPhoto(url: String) {
         val route = routeStack.lastOrNull() ?: return
         val generation = routeKey
         val owner = uid
         shortLinkJob?.cancel()
         shortLinkJob = viewModelScope.launch {
-            val images = try { commentPhotoImages(repository.api.raw(url, timeoutSeconds = 6, maxBytes = 64 * 1024, html = true).text) }
-                catch (_: java.io.IOException) { emptyList() }
+            val images = commentPhotoPreview(CommentPhotoLink(url, ""))
             if (routeStack.lastOrNull() !== route || routeKey != generation || uid != owner) return@launch
             if (images.isEmpty()) navigate("browser:${android.net.Uri.encode(url)}") else linkedCommentPhotos = images
         }

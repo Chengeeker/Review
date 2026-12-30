@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 @Composable
@@ -38,6 +39,30 @@ fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit
     var menu by remember(comment.id) { mutableStateOf<Comment?>(null) }
     var deletion by remember(comment.id) { mutableStateOf<Comment?>(null) }
     val user = remember(comment.raw) { runCatching { parseUser(JSONObject(comment.raw).optJSONObject("user") ?: JSONObject()) }.getOrNull() }
+    val linkedImages = rememberCommentPhotoPreviews(comment)
+    val commentImages = (comment.images + linkedImages.orEmpty()).distinctBy { commentImageIdentity(it.url) }
+    val photoPreviewLoading = comment.photoPages.isNotEmpty() && linkedImages == null && comment.images.isEmpty()
+    var singleReply by remember(post.id, comment.id, comment.children) { mutableStateOf(comment.children.singleOrNull()) }
+    var singleReplyLoading by remember(post.id, comment.id, comment.children) { mutableStateOf(false) }
+    LaunchedEffect(post.id, comment.id, comment.replies, comment.children, post.demo, model.sessionCookie, inThread, model.uid) {
+        if (!inThread && !post.demo && model.uid.isNotBlank() && comment.replies == 1 && comment.children.isEmpty() &&
+            comment.uid.isNotBlank() && comment.id.all(Char::isDigit)) {
+            singleReplyLoading = true
+            try {
+                singleReply = model.repository.commentPage(model.sessionCookie, post, "0", parent = comment).items.firstOrNull()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                singleReply = null
+            } finally {
+                singleReplyLoading = false
+            }
+        } else {
+            singleReply = comment.children.singleOrNull()
+            singleReplyLoading = false
+        }
+    }
+    val previewChildren = comment.children.ifEmpty { listOfNotNull(singleReply) }
     Row(Modifier.fillMaxWidth().combinedClickable(hapticFeedbackEnabled = false, onClick = hapticClick { menu = comment }, onLongClick = hapticClick { menu = comment }).padding(horizontal = 16.dp, vertical = if (inThread) 12.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(48.dp).reviewClickable(onClickLabel = "${comment.author}的头像") { model.openProfile(comment) }, contentAlignment = Alignment.Center) {
             Avatar(comment.author, comment.avatar, Modifier.size(if (inThread) 40.dp else 36.dp), verified = user?.isVerified == true, verifiedType = user?.verifiedType ?: -1, shareWithProfile = true, crossfade = false)
@@ -60,31 +85,44 @@ fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit
             val time = postTime(comment.time, model.option("timeMode", "relative") == "relative", model.bool("weekday"), model.bool("year"), model.bool("timezone"), model.bool("seconds"))
             Text(listOf(time, comment.source.trim().let { if (it.isBlank() || it.startsWith("来自")) it else "来自 $it" }).filter(String::isNotBlank).joinToString("  "), fontSize = if (inThread) 12.sp else 11.5.sp, color = colors.onSurfaceVariant)
             Spacer(Modifier.height(if (inThread) 7.dp else 6.dp))
-            val imageOnlyPlaceholder = comment.images.isNotEmpty() && comment.text.trim() in setOf("图片评论", "查看图片", "[图片]", "[图片消息]", "发送图片", "分享图片")
+            val imageOnlyPlaceholder = (commentImages.isNotEmpty() || photoPreviewLoading) && commentImagePlaceholder(comment)
             if (comment.text.isNotBlank() && !imageOnlyPlaceholder) { RichText(comment.text, Post(comment.id, comment.author, text = comment.text, raw = comment.raw), style = MaterialTheme.typography.bodyMedium.copy(fontSize = if (inThread) 15.sp else 14.sp, lineHeight = if (inThread) 21.sp else 19.6.sp), modifier = Modifier.combinedClickable(hapticFeedbackEnabled = false, onClick = hapticClick { menu = comment }, onLongClick = hapticClick { menu = comment })); if (!inThread || comment.images.isNotEmpty()) Spacer(Modifier.height(6.dp)) }
-            if (comment.images.isNotEmpty()) { CommentPictures(comment, gallery, inThread); if (!inThread) Spacer(Modifier.height(6.dp)) }
-            val replyCount = maxOf(comment.replies, comment.children.size)
+            if (commentImages.isNotEmpty()) { CommentPictures(comment.copy(images = commentImages), gallery, inThread); if (!inThread) Spacer(Modifier.height(6.dp)) }
+            else if (photoPreviewLoading) { CommentPhotoLoading(inThread); if (!inThread) Spacer(Modifier.height(6.dp)) }
+            val replyCount = maxOf(comment.replies, previewChildren.size)
             if (!inThread && (comment.children.isNotEmpty() || comment.replies > 0)) {
                 Spacer(Modifier.height(8.dp))
-                if (comment.children.isNotEmpty()) Column(Modifier.fillMaxWidth().background(colors.surfaceContainerHighest.copy(alpha = .4f), RoundedCornerShape(8.dp)).padding(8.dp)) {
-                    comment.children.forEach { child ->
+                if (previewChildren.isNotEmpty()) Column(Modifier.fillMaxWidth().background(colors.surfaceContainerHighest.copy(alpha = .4f), RoundedCornerShape(8.dp)).padding(8.dp)) {
+                    previewChildren.forEach { child ->
                         val childUser = remember(child.raw) { runCatching { parseUser(JSONObject(child.raw).optJSONObject("user") ?: JSONObject()) }.getOrNull() }
+                        val childLinkedImages = rememberCommentPhotoPreviews(child)
+                        val childImages = (child.images + childLinkedImages.orEmpty()).distinctBy { commentImageIdentity(it.url) }
+                        val childPhotoLoading = child.photoPages.isNotEmpty() && childLinkedImages == null && child.images.isEmpty()
+                        val childImageOnlyPlaceholder = (childImages.isNotEmpty() || childPhotoLoading) && commentImagePlaceholder(child)
                         Row(Modifier.fillMaxWidth().combinedClickable(hapticFeedbackEnabled = false, onClick = hapticClick { menu = child }, onLongClick = hapticClick { menu = child }).padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(Modifier.size(48.dp).reviewClickable(onClickLabel = "${child.author}的头像") { model.openProfile(child) }, contentAlignment = Alignment.Center) {
                                 Avatar(child.author, child.avatar, Modifier.size(28.dp), verified = childUser?.isVerified == true, verifiedType = childUser?.verifiedType ?: -1, shareWithProfile = true, crossfade = false)
                             }
                             Column(Modifier.weight(1f)) {
                                 CommentName(post, child, compact = true)
-                                if (child.text.isNotBlank()) { Spacer(Modifier.height(2.dp)); RichText(child.text, Post(child.id, child.author, text = child.text, raw = child.raw), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp), modifier = Modifier.combinedClickable(hapticFeedbackEnabled = false, onClick = hapticClick { menu = child }, onLongClick = hapticClick { menu = child })) }
-                                if (child.images.isNotEmpty()) { Spacer(Modifier.height(4.dp)); CommentPictures(child, gallery) }
+                                if (child.text.isNotBlank() && !childImageOnlyPlaceholder) { Spacer(Modifier.height(2.dp)); RichText(child.text, Post(child.id, child.author, text = child.text, raw = child.raw), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp), modifier = Modifier.combinedClickable(hapticFeedbackEnabled = false, onClick = hapticClick { menu = child }, onLongClick = hapticClick { menu = child })) }
+                                if (childImages.isNotEmpty()) { Spacer(Modifier.height(4.dp)); CommentPictures(child.copy(images = childImages), gallery) }
+                                else if (childPhotoLoading) { Spacer(Modifier.height(4.dp)); CommentPhotoLoading(false) }
                             }
                         }
                     }
                 }
-                if (replyCount > 1 || comment.children.isEmpty()) {
+                if (replyCount > 1 || previewChildren.isEmpty() && !singleReplyLoading) {
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.clip(RoundedCornerShape(8.dp)).reviewClickable(onClick = thread).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("共${replyCount}条回复", color = colors.primary, fontSize = 12.5.sp, fontWeight = reviewWeight(FontWeight.SemiBold)); Spacer(Modifier.width(2.dp)); Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = colors.primary)
+                    }
+                } else if (replyCount == 1 && singleReplyLoading) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(Modifier.clip(RoundedCornerShape(8.dp)).reviewClickable(onClick = thread).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text("正在加载回复…", color = colors.onSurfaceVariant, fontSize = 12.5.sp)
                     }
                 }
             }
@@ -110,6 +148,37 @@ fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit
 }
 
 @Composable
+private fun rememberCommentPhotoPreviews(comment: Comment): List<Media>? {
+    val model = LocalReview.current
+    var previews by remember(comment.id, comment.photoPages) {
+        mutableStateOf<List<Media>?>(if (comment.photoPages.isEmpty()) emptyList() else null)
+    }
+    LaunchedEffect(comment.id, comment.photoPages) {
+        val loaded = mutableListOf<Media>()
+        comment.photoPages.forEach { loaded += model.commentPhotoPreview(it) }
+        previews = loaded.distinctBy { commentImageIdentity(it.url) }
+    }
+    return previews
+}
+
+private fun commentImagePlaceholder(comment: Comment): Boolean {
+    val body = comment.photoPages.fold(comment.text.trim()) { current, link ->
+        if (link.title.isBlank()) current else current.replace(link.title, " ").trim()
+    }
+    return body in setOf("图片评论", "查看图片", "[图片]", "[图片消息]", "发送图片", "分享图片") ||
+        comment.text.trim() == "图片评论 查看图片"
+}
+
+@Composable
+private fun CommentPhotoLoading(inThread: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val size = if (inThread) 92.dp else 80.dp
+    Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(colors.surfaceContainerHighest.copy(alpha = .45f)), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+    }
+}
+
+@Composable
 private fun CommentName(post: Post, comment: Comment, modifier: Modifier = Modifier, compact: Boolean = false, inThread: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val model = LocalReview.current
@@ -131,8 +200,7 @@ private fun CommentPictures(comment: Comment, gallery: (List<Media>, Int) -> Uni
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         comment.images.forEachIndexed { index, media ->
             val single = comment.images.size == 1 && !inThread
-            val aspect = if (media.width > 0 && media.height > 0) (media.width.toFloat() / media.height).coerceIn(.5f, 2.2f) else 1f
-            val width = if (single) minOf(160f, 180f * aspect) else if (inThread) 92f else 80f
+            val width = if (inThread) 92f else 80f
             val radius = if (single || inThread) 8.dp else 6.dp
             val source = remember(sources, index, media.url, radius) { GalleryOrigin(radius) }
             DisposableEffect(source, index, sources) {
@@ -140,7 +208,7 @@ private fun CommentPictures(comment: Comment, gallery: (List<Media>, Int) -> Uni
                 onDispose { if (sources[index] === source) sources.remove(index) }
             }
             val sourceModifier = if (inThread) Modifier else Modifier.gallerySource(source)
-            Box(Modifier.size(width.dp, if (single) (width / aspect).dp else width.dp).then(sourceModifier)
+            Box(Modifier.size(width.dp).then(sourceModifier)
                 .clip(RoundedCornerShape(radius)).reviewClickable(onClickLabel = "打开评论图片") {
                     model.mediaAuthor = comment.author
                     if (!inThread && openFrom != null && source.anchor() != null) openFrom(comment.images, index, sources)

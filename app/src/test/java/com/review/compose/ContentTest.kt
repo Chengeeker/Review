@@ -39,6 +39,13 @@ class ContentTest {
         val gif = "https://wx1.sinaimg.cn/bmiddle/animation.gif"
         assertEquals(gif, parseComment(JSONObject().put("id", "2").put("pic", gif)).images.single().url)
     }
+    @Test fun commentsKeepOfficialPhotoPageTargetsForThumbnailLoading() {
+        val page = "https://photo.weibo.com/h5/comment/compic_id/1022:23144788a40e27e269ae15639eaaf0024adb93"
+        val comment = parseComment(JSONObject("""{"id":"9","text_raw":"图片评论 <a href='https://t.cn/abc'>查看图片</a>",
+            "url_struct":[{"short_url":"https://t.cn/abc","ori_url":"$page","url_title":"查看图片"}]}"""))
+        assertEquals("图片评论 查看图片", comment.text)
+        assertEquals(listOf(CommentPhotoLink(page, "查看图片")), comment.photoPages)
+    }
     @Test fun galleryOriginalPrefersTrustedLargeSourcesWithoutChangingSignedImages() {
         assertEquals("https://wx1.sinaimg.cn/large/a.jpg", galleryOriginalUrl("https://wx1.sinaimg.cn/orj960/a.jpg"))
         for (url in listOf("https://wx1.sinaimg.cn/thumbnail/a.gif", "https://wx1.sinaimg.cn/orj960/a.jpg?token=123",
