@@ -88,26 +88,28 @@ fun BackupScreen() {
             }
         }
         Spacer(Modifier.height(16.dp))
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-            Column(Modifier.selectableGroup()) {
-                listOf(false, true).forEach { include ->
-                    Row(
-                        Modifier.fillMaxWidth().selectable(full == include, enabled = busy.isBlank(),
-                            role = Role.RadioButton, onClick = hapticClick { full = include })
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(if (include) "全量备份" else "全量安全备份", style = MaterialTheme.typography.titleMedium)
-                            Text(if (include) "含登录凭据及 WebDAV 密码" else "不含登录凭据及 WebDAV 密码",
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (include) Text("含明文凭据，请妥善保管",
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        RadioButton(full == include, null, Modifier.size(24.dp).testTag("backup-mode-radio-$include"),
-                            enabled = busy.isBlank())
+        SegmentedSettingsSurface(
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            outerRadius = 24.dp,
+            modifier = Modifier.selectableGroup(),
+        ) {
+            listOf(false, true).forEach { include ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(full == include, enabled = busy.isBlank(),
+                        role = Role.RadioButton, onClick = hapticClick { full = include })
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (include) "全量备份" else "全量安全备份", style = MaterialTheme.typography.titleMedium)
+                        Text(if (include) "含登录凭据及 WebDAV 密码" else "不含登录凭据及 WebDAV 密码",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (include) Text("含明文凭据，请妥善保管",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    RadioButton(full == include, null, Modifier.size(24.dp).testTag("backup-mode-radio-$include"),
+                        enabled = busy.isBlank())
                 }
             }
         }

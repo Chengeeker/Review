@@ -24,14 +24,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsSection(title: String, content: @Composable () -> Unit) {
     Text(title, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    SettingsCard(content)
+    SettingsCard(content = content)
     Spacer(Modifier.height(16.dp))
 }
 @Composable
-fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.settingsCardColor()) { Column(content = content) }
+fun SettingsCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    SegmentedSettingsSurface(color = MaterialTheme.colorScheme.settingsCardColor(), outerRadius = 24.dp, modifier = modifier, content = content)
 }
 
 @Composable

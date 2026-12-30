@@ -27,10 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun PreferencesGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun PreferencesGroup(title: String, content: @Composable () -> Unit) {
     Text(title, Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    SettingsCard(content)
+    SettingsCard(content = content)
     Spacer(Modifier.height(32.dp))
 }
 @Composable
