@@ -77,4 +77,47 @@ class CommentRenderingTest {
             assertTrue("Dark text: $text", layouts.single().layoutInput.style.color.luminance() > .45f)
         }
     }
+
+    @Test fun oneLoadedReplyIsShownWithoutThreadCountAndMultipleRepliesKeepTheEntry() {
+        val app = RuntimeEnvironment.getApplication()
+        runCatching { androidx.work.WorkManager.getInstance(app) }.onFailure { androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build()) }
+        val model = ReviewModel(app)
+        var opened = 0
+        val parent = mutableStateOf(Comment("1", "评论者", "父评论", replies = 1, children = listOf(Comment("2", "回复者", "唯一回复"))))
+        compose.setContent { CompositionLocalProvider(LocalReview provides model) { ReviewTheme(false) { Surface {
+            CommentRow(Post("p", "作者", text = ""), parent.value, { _, _ -> }, {}, { opened++ }, {})
+        } } } }
+
+        compose.onNodeWithText("唯一回复").assertIsDisplayed()
+        compose.onNodeWithText("共1条回复").assertDoesNotExist()
+        assertEquals(0, opened)
+
+        compose.runOnIdle {
+            parent.value = Comment("3", "评论者", "父评论", replies = 2, children = listOf(
+                Comment("4", "回复者", "第一条回复"), Comment("5", "另一位", "第二条回复"),
+            ))
+        }
+        compose.onNodeWithText("共2条回复").assertIsDisplayed().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun topLevelCommentImageUsesTheGallerySourceTransition() {
+        val app = RuntimeEnvironment.getApplication()
+        runCatching { androidx.work.WorkManager.getInstance(app) }.onFailure { androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build()) }
+        val model = ReviewModel(app)
+        var openedIndex = -1
+        var sourceIndices = emptySet<Int>()
+        val comment = Comment("1", "评论者", "", images = listOf(Media("https://example.com/comment.jpg")))
+        compose.setContent { CompositionLocalProvider(
+            LocalReview provides model,
+            LocalGalleryOpenFrom provides { _, index, sources -> openedIndex = index; sourceIndices = sources.keys.toSet() },
+        ) { ReviewTheme(false) { Surface {
+            CommentRow(Post("p", "作者", text = ""), comment, { _, _ -> }, {}, {}, {})
+        } } } }
+
+        compose.onNodeWithContentDescription("评论图片").performClick()
+        assertEquals(0, openedIndex)
+        assertEquals(setOf(0), sourceIndices)
+    }
 }
+

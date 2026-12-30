@@ -57,6 +57,7 @@ jobs:
           bash ./gradlew --no-daemon :app:lintVitalRelease :app:assembleRelease :app:testDebugUnitTest --tests '*GalleryFilmstripSizeTest' --tests '*ReleaseSelectionTest' --tests '*NavigationTest.stylePreviewStaysFixedAndWeightChangeKeepsCurrentRoute' --tests '*NavigationTest.galleryThumbnailBadgesUseSharedHintsWithoutPagingToTheOriginals'
           --tests '*GallerySettlementTest'
           --tests '*GalleryOriginalRegionTest'
+          --tests '*CommentRenderingTest'
           --tests '*ContentTest.galleryOriginal*'
           --tests '*ContentTest.commentPhotoPagesAndMediaUseTrustedHighResolutionSources'
           --tests '*NavigationTest.trends*' --tests '*OverlayRenderingTest.refresh*' --tests '*NavigationTest.doubleTapRefreshReturnsToNewTopWithoutPullIndicator'
@@ -102,4 +103,5 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+
 

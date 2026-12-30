@@ -61,6 +61,7 @@ fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit
             val imageOnlyPlaceholder = comment.images.isNotEmpty() && comment.text.trim() in setOf("图片评论", "查看图片", "[图片]", "[图片消息]", "发送图片", "分享图片")
             if (comment.text.isNotBlank() && !imageOnlyPlaceholder) { RichText(comment.text, Post(comment.id, comment.author, text = comment.text, raw = comment.raw), style = MaterialTheme.typography.bodyMedium.copy(fontSize = if (inThread) 15.sp else 14.sp, lineHeight = if (inThread) 21.sp else 19.6.sp), modifier = Modifier.combinedClickable(hapticFeedbackEnabled = false, onClick = hapticClick { menu = comment }, onLongClick = hapticClick { menu = comment })); if (!inThread || comment.images.isNotEmpty()) Spacer(Modifier.height(6.dp)) }
             if (comment.images.isNotEmpty()) { CommentPictures(comment, gallery, inThread); if (!inThread) Spacer(Modifier.height(6.dp)) }
+            val replyCount = maxOf(comment.replies, comment.children.size)
             if (!inThread && (comment.children.isNotEmpty() || comment.replies > 0)) {
                 Spacer(Modifier.height(8.dp))
                 if (comment.children.isNotEmpty()) Column(Modifier.fillMaxWidth().background(colors.surfaceContainerHighest.copy(alpha = .4f), RoundedCornerShape(8.dp)).padding(8.dp)) {
@@ -78,9 +79,11 @@ fun CommentRow(post: Post, comment: Comment, gallery: (List<Media>, Int) -> Unit
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.clip(RoundedCornerShape(8.dp)).reviewClickable(onClick = thread).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("共${comment.replies.takeIf { it > 0 } ?: comment.children.size}条回复", color = colors.primary, fontSize = 12.5.sp, fontWeight = reviewWeight(FontWeight.SemiBold)); Spacer(Modifier.width(2.dp)); Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = colors.primary)
+                if (replyCount > 1 || comment.children.isEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(Modifier.clip(RoundedCornerShape(8.dp)).reviewClickable(onClick = thread).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("共${replyCount}条回复", color = colors.primary, fontSize = 12.5.sp, fontWeight = reviewWeight(FontWeight.SemiBold)); Spacer(Modifier.width(2.dp)); Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = colors.primary)
+                    }
                 }
             }
         }
@@ -121,13 +124,27 @@ private fun CommentName(post: Post, comment: Comment, modifier: Modifier = Modif
 @Composable
 private fun CommentPictures(comment: Comment, gallery: (List<Media>, Int) -> Unit, inThread: Boolean = false) {
     val model = LocalReview.current
+    val openFrom = LocalGalleryOpenFrom.current
+    val sources = remember(comment.id) { mutableMapOf<Int, GalleryOrigin>() }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         comment.images.forEachIndexed { index, media ->
             val single = comment.images.size == 1 && !inThread
             val aspect = if (media.width > 0 && media.height > 0) (media.width.toFloat() / media.height).coerceIn(.5f, 2.2f) else 1f
             val width = if (single) minOf(160f, 180f * aspect) else if (inThread) 92f else 80f
-            Box(Modifier.size(width.dp, if (single) (width / aspect).dp else width.dp).clip(RoundedCornerShape(if (single || inThread) 8.dp else 6.dp)).reviewClickable { model.mediaAuthor = comment.author; gallery(comment.images, index) }) {
-                MediaImage(media, "评论图片", Modifier.fillMaxSize())
+            val radius = if (single || inThread) 8.dp else 6.dp
+            val source = remember(sources, index, media.url, radius) { GalleryOrigin(radius) }
+            DisposableEffect(source, index, sources) {
+                if (!inThread) sources[index] = source
+                onDispose { if (sources[index] === source) sources.remove(index) }
+            }
+            val sourceModifier = if (inThread) Modifier else Modifier.gallerySource(source)
+            Box(Modifier.size(width.dp, if (single) (width / aspect).dp else width.dp).then(sourceModifier)
+                .clip(RoundedCornerShape(radius)).reviewClickable {
+                    model.mediaAuthor = comment.author
+                    if (!inThread && openFrom != null && source.anchor() != null) openFrom(comment.images, index, sources)
+                    else gallery(comment.images, index)
+                }) {
+                MediaImage(media, "评论图片", Modifier.fillMaxSize(), onBitmap = { source.bitmap = it })
                 if (single && (media.live || media.gif || media.long)) Row(Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color.Black.copy(alpha = if (media.live) .72f else .7f), RoundedCornerShape(if (media.live) 6.dp else 4.dp)).padding(horizontal = 4.dp, vertical = 1.5.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (media.live) { Icon(Icons.Rounded.MotionPhotosOn, null, Modifier.size(10.dp), tint = Color.White); Spacer(Modifier.width(2.dp)) }
                     Text(if (media.live) "LIVE" else if (media.gif) "GIF" else "长图", color = Color.White, fontSize = if (media.live) 8.5.sp else 9.sp, fontWeight = reviewWeight(FontWeight.Bold))
@@ -136,3 +153,4 @@ private fun CommentPictures(comment: Comment, gallery: (List<Media>, Int) -> Uni
         }
     }
 }
+
